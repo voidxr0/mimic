@@ -34,6 +34,7 @@ type State struct {
 	Steps      int     `json:"steps"`
 	DurationMs int64   `json:"durationMs"`
 	File       string  `json:"file"`
+	Version    string  `json:"version,omitempty"`
 	Events     []Event `json:"events"`
 }
 
@@ -57,6 +58,12 @@ type Hooks struct {
 	List   func() ([]macrolib.Meta, error)
 	Action func(Action) string
 	Store  string
+
+	// Version compares this build with the newest release, for the update
+	// button. Update fetches that release and swaps it in; it ends the process
+	// shortly after returning, so the answer is written first.
+	Version func() (any, error)
+	Update  func(url string) error
 }
 
 // storeClient bounds how long a licence check may take before the panel gives up.
@@ -112,12 +119,60 @@ func handler(assets fs.FS, hooks Hooks) http.Handler {
 		writeState(w, hooks)
 	})
 
-	mux.HandleFunc("/api/store", func(w http.ResponseWriter, r *http.Request) {
-		forwardStore(w, r, hooks)
+	for _, path := range []string{"/api/store", "/api/redeem", "/api/claim", "/api/revoke"} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			forwardStore(w, r, hooks)
+		})
+	}
+
+	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
+		if hooks.Version == nil {
+			writeJSON(w, http.StatusServiceUnavailable, struct {
+				Error string `json:"error"`
+			}{"Updates are checked by the app itself."})
+			return
+		}
+		info, err := hooks.Version()
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, struct {
+				Error string `json:"error"`
+			}{err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
 	})
 
-	mux.HandleFunc("/api/redeem", func(w http.ResponseWriter, r *http.Request) {
-		forwardStore(w, r, hooks)
+	mux.HandleFunc("/api/update", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "use POST", http.StatusMethodNotAllowed)
+			return
+		}
+		if hooks.Update == nil {
+			writeJSON(w, http.StatusServiceUnavailable, struct {
+				Error string `json:"error"`
+			}{"This build can't update itself."})
+			return
+		}
+		if !strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+			http.Error(w, "expected JSON", http.StatusUnsupportedMediaType)
+			return
+		}
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&req); err != nil {
+			http.Error(w, "bad JSON", http.StatusBadRequest)
+			return
+		}
+		if err := hooks.Update(req.URL); err != nil {
+			writeJSON(w, http.StatusBadGateway, struct {
+				Error string `json:"error"`
+			}{err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			Restarting bool `json:"restarting"`
+		}{true})
 	})
 
 	mux.Handle("/", http.FileServer(http.FS(assets)))

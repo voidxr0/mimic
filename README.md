@@ -96,6 +96,35 @@ source:
 4. Deploy with `sites.json`: it serves `ui/` and adds `GET /api/store` and
    `POST /api/redeem`.
 
+### Selling with PayPal instead
+
+Set `PAYPAL_ME` on the deployment — the name from your `paypal.me` link — and the
+paywall's two buttons pay straight into that account. No store account, no
+merchant onboarding, no bank details anywhere.
+
+PayPal.Me cannot tell an app that money arrived, so the buyer pastes the
+transaction ID from their receipt instead. `POST /api/claim` records it once in
+D1 (the `claims` table), so one receipt unlocks one copy, and the seller can undo
+a receipt that never became money:
+
+    curl -X POST https://<site>/api/revoke -H 'x-admin-token: <ADMIN_TOKEN>' \
+         -d '{"txn":"8AB12345CD678901E"}'
+
+That is the honest shape of a personal PayPal transfer: the app records the
+claim, and the account holder is the one who can confirm it. Refunds are manual.
+
+## Updating
+
+The Version row in settings asks GitHub for the newest release. In the exe the
+button downloads that release's `dist/mimic.exe`, checks it starts with `MZ`,
+writes a small swap script, and exits so the script can replace the running exe
+and launch it again — Windows will not overwrite a running binary. The hosted
+panel has no build to compare, so there the button opens the release page.
+
+`MIMIC_STORE` points the licence calls at another deployment and
+`MIMIC_VERSION` stamps a version for a build before its tag exists; `build.sh`
+uses the newest git tag otherwise.
+
 The panel reads its checkout links from `GET /api/store`, which answers
 `{"quarterly": "…", "lifetime": "…", "configured": true|false}`. `configured`
 is what hides the demo unlock once keys can actually be checked, so a live store

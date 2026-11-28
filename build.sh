@@ -22,12 +22,19 @@ fi
 
 mkdir -p dist
 
+# The version the update button compares against. MIMIC_VERSION lets a release
+# build say "v1.1.0" before that tag exists.
+VER="${MIMIC_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
+
+echo "version: $VER"
+
 if [ "${1:-}" = "--debug" ]; then
-  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o dist/mimic-debug.exe .
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+    go build -trimpath -ldflags "-X main.version=$VER" -o dist/mimic-debug.exe .
   echo "built: $(pwd)/dist/mimic-debug.exe (console build, prints startup errors)"
 else
   GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-    go build -trimpath -ldflags "-H windowsgui -s -w" -o dist/mimic.exe .
+    go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=$VER" -o dist/mimic.exe .
   echo "built: $(pwd)/dist/mimic.exe"
 fi
 

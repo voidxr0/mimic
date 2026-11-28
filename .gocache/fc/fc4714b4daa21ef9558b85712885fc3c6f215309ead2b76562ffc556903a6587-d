@@ -1,0 +1,8 @@
+./bridge.go
+./macro.go
+./main.go
+./play.go
+./record.go
+./ui.go
+./update.go
+./winapi.go

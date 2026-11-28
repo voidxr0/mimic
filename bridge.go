@@ -61,6 +61,10 @@ func startGlassUI() {
 		List:   listMacros,
 		Action: queueBridgeAction,
 		Store:  storeOrigin(),
+		Version: func() (any, error) {
+			return checkForUpdate()
+		},
+		Update: applyUpdate,
 	})
 	if err != nil {
 		logf("ERROR: could not start the interface server: %v", err)
@@ -69,6 +73,7 @@ func startGlassUI() {
 	bridgeURL = url
 	logf("Glass interface: %s", url)
 	logf("License store: %s", storeOrigin())
+	logf("Version: %s", version)
 	openGlassWindow()
 }
 
@@ -171,6 +176,7 @@ func bridgeState() uiweb.State {
 		Macro:     getCurrentMacro(),
 		Steps:     len(evs),
 		File:      macroFolder(),
+		Version:   version,
 		Events:    make([]uiweb.Event, 0, len(evs)),
 	}
 	if hRepeatEdit != 0 {

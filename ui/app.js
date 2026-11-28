@@ -69,6 +69,13 @@ const ui = {
   licenseKey: $("licenseKey"),
   redeemBtn: $("redeemBtn"),
   redeemNote: $("redeemNote"),
+  claimBox: $("claimBox"),
+  claimInput: $("claimInput"),
+  claimBtn: $("claimBtn"),
+  claimNote: $("claimNote"),
+  versionLabel: $("versionLabel"),
+  updateNote: $("updateNote"),
+  updateBtn: $("updateBtn"),
 };
 
 const THEMES = ["aurora", "graphite", "sunset", "sea", "ink"];
@@ -87,9 +94,15 @@ const PLANS = {
   lifetime: { price: "€10", period: "once" },
 };
 
-const API = { redeem: "/api/redeem", store: "/api/store" };
+const API = { redeem: "/api/redeem", store: "/api/store", claim: "/api/claim" };
 
-let STORE = { quarterly: "", lifetime: "", configured: false };
+let STORE = { quarterly: "", lifetime: "", paypal: "", configured: false };
+
+/* Which plan the buyer is paying for right now, so the receipt they paste is
+   recorded against the right one. */
+let pendingPlan = "lifetime";
+let pendingUpdate = null; // a newer release this copy can install itself
+let latestPage = ""; // the release page, when this copy can only point at it
 
 const DEFAULTS = {
   theme: "aurora",
@@ -394,16 +407,80 @@ function demoUnlock() {
   openEditor(null);
 }
 
+/* PayPal.Me takes the amount in the link, so the two plans need no account
+   setup on our side — just the name. */
+function paypalLinkFor(plan) {
+  if (!STORE.paypal) return "";
+  const amount = String(PLANS[plan].price).replace(/[^0-9.]/g, "");
+  return `https://www.paypal.me/${STORE.paypal}/${amount}EUR`;
+}
+
 function startCheckout(plan) {
-  const link = STORE[plan];
+  const storeLink = STORE[plan];
+  const paypalLink = paypalLinkFor(plan);
+  const link = storeLink || paypalLink;
   if (!link) {
-    ui.payNote.textContent = `No ${plan} checkout link yet — set CHECKOUT_${plan.toUpperCase()}_URL on the deployment (${PLANS[plan].price} ${PLANS[plan].period}) and this button opens the store.`;
-    toast(`No ${plan} store link configured`);
+    ui.payNote.textContent = `No ${plan} checkout yet — set PAYPAL_ME (or CHECKOUT_${plan.toUpperCase()}_URL) on the deployment and this button works.`;
+    toast(`No ${plan} checkout configured`);
     return;
   }
-  ui.payNote.textContent =
-    "Opening the store in a new tab — come back with the license key from your receipt.";
+
+  pendingPlan = plan;
+  if (storeLink) {
+    ui.payNote.textContent =
+      "Opening the store in a new tab — come back with the license key from your receipt.";
+  } else {
+    ui.payNote.textContent = `Paying ${PLANS[plan].price} opens PayPal in a new tab. When it's done, paste the transaction ID from the receipt below.`;
+    ui.claimBox.hidden = false;
+    ui.claimInput.focus();
+  }
   window.open(link, "_blank", "noopener");
+}
+
+/* PayPal cannot tell an app that a personal transfer happened, so the receipt's
+   transaction ID is the proof: it is recorded once, server-side, and the seller
+   can revoke it if the money never showed up. */
+async function claimPaypal() {
+  const txn = ui.claimInput.value.trim().toUpperCase();
+  if (!txn) {
+    setClaimNote("Paste the transaction ID from your PayPal receipt.", true);
+    ui.claimInput.focus();
+    return;
+  }
+
+  ui.claimBtn.disabled = true;
+  setClaimNote("Recording that receipt…", false);
+  try {
+    const res = await fetch(API.claim, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ txn, plan: pendingPlan }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.plan) {
+      throw new Error((data && data.error) || "That receipt wasn't accepted.");
+    }
+
+    grantPlan(data.plan, data.expiresAt || "");
+    setClaimNote("", false);
+    ui.claimInput.value = "";
+    modalOpen(ui.paywall, false);
+    toast(
+      data.plan === "lifetime"
+        ? "Lifetime unlocked — thank you!"
+        : `Three-month pass active until ${planExpiryLabel()}`
+    );
+    openEditor(null);
+  } catch (err) {
+    setClaimNote(err.message || "Couldn't record that receipt.", true);
+  } finally {
+    ui.claimBtn.disabled = false;
+  }
+}
+
+function setClaimNote(message, isError) {
+  ui.claimNote.textContent = message || "One PayPal receipt unlocks one copy.";
+  ui.claimNote.classList.toggle("is-error", Boolean(isError) && Boolean(message));
 }
 
 /* ---------------- license redemption ---------------- */
@@ -502,9 +579,17 @@ async function loadStore() {
     STORE = {
       quarterly: String(data.quarterly || ""),
       lifetime: String(data.lifetime || ""),
+      paypal: String(data.paypal || ""),
       configured: Boolean(data.configured),
     };
     ui.demoUnlock.hidden = STORE.configured;
+    ui.claimBox.hidden = !STORE.paypal;
+    if (STORE.paypal && !STORE.quarterly && !STORE.lifetime) {
+      for (const plan of ["quarterly", "lifetime"]) {
+        const cta = $(`plan${plan[0].toUpperCase()}${plan.slice(1)}`).querySelector(".plan-cta");
+        if (cta) cta.textContent = `Pay ${PLANS[plan].price} with PayPal`;
+      }
+    }
   } catch (err) {
     /* no Worker behind the page: the preview keeps the demo unlock */
   }
@@ -541,6 +626,78 @@ async function redeemFromLink() {
     openPaywall();
     setRedeemNote(err.message || "That key didn't verify.", true);
     return false;
+  }
+}
+
+/* ---------------- updates ---------------- */
+
+/* The exe asks GitHub itself and can install what it finds; the hosted panel
+   can only point at the release page. */
+async function checkForUpdates() {
+  ui.updateBtn.disabled = true;
+  ui.updateNote.textContent = "Asking GitHub…";
+  try {
+    const res = await fetch("/api/version", { cache: "no-store" });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) throw new Error((data && data.error) || "GitHub didn't answer.");
+
+    latestPage = data.url || "";
+    if (data.current) ui.versionLabel.textContent = `Mimic ${data.current}`;
+
+    if (!data.current) {
+      // The hosted panel has no build to compare, so it can only link out.
+      pendingUpdate = null;
+      ui.updateNote.textContent = data.latest ? `Newest release: ${data.latest}` : "Newest release";
+      ui.updateBtn.textContent = "Open release";
+    } else if (data.newer && data.exeUrl) {
+      pendingUpdate = data;
+      ui.updateNote.textContent = `${data.latest} is ready to install`;
+      ui.updateBtn.textContent = "Update";
+    } else {
+      pendingUpdate = null;
+      ui.updateNote.textContent = data.latest
+        ? `Up to date — ${data.latest} is the newest release`
+        : "Up to date";
+      ui.updateBtn.textContent = "Check again";
+    }
+  } catch (err) {
+    pendingUpdate = null;
+    ui.updateNote.textContent = err.message || "Couldn't check — are you online?";
+    ui.updateBtn.textContent = "Check again";
+  } finally {
+    ui.updateBtn.disabled = false;
+  }
+}
+
+async function runUpdate() {
+  if (!pendingUpdate) {
+    checkForUpdates();
+    return;
+  }
+
+  if (!pendingUpdate.exeUrl) {
+    window.open(pendingUpdate.url, "_blank", "noopener");
+    ui.updateNote.textContent = "Opened the release page — download it there.";
+    return;
+  }
+
+  ui.updateBtn.disabled = true;
+  ui.updateNote.textContent = "Downloading the new build…";
+  try {
+    const res = await fetch("/api/update", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: pendingUpdate.exeUrl }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) throw new Error((data && data.error) || "The download failed.");
+
+    ui.updateNote.textContent = `Installing ${pendingUpdate.latest} — Mimic reopens by itself.`;
+    ui.updateBtn.textContent = "Restarting";
+  } catch (err) {
+    ui.updateNote.textContent = err.message || "The update failed.";
+    ui.updateBtn.textContent = "Try again";
+    ui.updateBtn.disabled = false;
   }
 }
 
@@ -1111,6 +1268,20 @@ ui.deleteTheme.addEventListener("click", deleteTheme);
 
 ui.planQuarterly.addEventListener("click", () => startCheckout("quarterly"));
 ui.planLifetime.addEventListener("click", () => startCheckout("lifetime"));
+ui.claimBtn.addEventListener("click", claimPaypal);
+ui.claimInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") claimPaypal();
+});
+ui.updateBtn.addEventListener("click", () => {
+  if (pendingUpdate) {
+    runUpdate();
+  } else if (latestPage) {
+    window.open(latestPage, "_blank", "noopener");
+  } else {
+    checkForUpdates();
+  }
+});
+
 ui.redeemBtn.addEventListener("click", submitLicense);
 ui.licenseKey.addEventListener("keydown", (event) => {
   if (event.key === "Enter") submitLicense();
@@ -1248,6 +1419,8 @@ async function refreshBridge() {
 function applyBridgeState(snapshot) {
   const mode = snapshot.recording ? "recording" : snapshot.playing ? "playing" : "idle";
   setMode(mode);
+
+  if (snapshot.version) ui.versionLabel.textContent = `Mimic ${snapshot.version}`;
 
   const seconds = `${(Number(snapshot.durationMs || 0) / 1000).toFixed(1)}s`;
   ui.statusTime.textContent = seconds;

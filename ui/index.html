@@ -211,6 +211,17 @@
           </section>
 
           <section class="group">
+            <h3>Version</h3>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <b id="versionLabel">Mimic</b>
+                <small id="updateNote">Check for a newer build</small>
+              </div>
+              <button class="btn" id="updateBtn" type="button">Check</button>
+            </div>
+          </section>
+
+          <section class="group">
             <h3>Share</h3>
             <p class="hint-line">A link carries this theme, your trigger keys and the captured steps.</p>
             <div class="share-row">
@@ -296,7 +307,7 @@
         <div class="plans">
           <button class="plan" id="planQuarterly" type="button">
             <span class="plan-head"><b>Quarterly</b><span class="plan-price">€1<small>/ 3 months</small></span></span>
-            <span class="plan-note">Renews every 3 months</span>
+            <span class="plan-note">3 months of access, one payment</span>
             <span class="plan-cta">Continue — €1</span>
           </button>
 
@@ -306,6 +317,23 @@
             <span class="plan-note">Pay once, keep it forever</span>
             <span class="plan-cta">Continue — €10</span>
           </button>
+        </div>
+
+        <div class="redeem" id="claimBox" hidden>
+          <label class="redeem-label" for="claimInput">Paid with PayPal? Paste the transaction ID from the receipt</label>
+          <div class="redeem-row">
+            <input
+              class="redeem-input"
+              id="claimInput"
+              type="text"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="8AB12345CD678901E"
+            />
+            <button class="btn btn-solid" id="claimBtn" type="button">Unlock</button>
+          </div>
+          <p class="fine" id="claimNote">One PayPal receipt unlocks one copy.</p>
         </div>
 
         <div class="redeem">
