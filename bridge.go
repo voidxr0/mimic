@@ -25,7 +25,19 @@ import (
 //go:embed ui
 var uiEmbed embed.FS
 
+// defaultStoreOrigin is the deployment that answers /api/store and
+// /api/redeem. The loopback server forwards those two paths to it, so a buyer
+// can pay from inside the app and land back unlocked. MIMIC_STORE overrides it.
+const defaultStoreOrigin = "https://mimic-wqw0d3-preview.freebuff.site"
+
 const wmBridge = 0x8002
+
+func storeOrigin() string {
+	if override := strings.TrimSpace(os.Getenv("MIMIC_STORE")); override != "" {
+		return override
+	}
+	return defaultStoreOrigin
+}
 
 var (
 	bridgeURL     string
@@ -48,6 +60,7 @@ func startGlassUI() {
 		State:  bridgeState,
 		List:   listMacros,
 		Action: queueBridgeAction,
+		Store:  storeOrigin(),
 	})
 	if err != nil {
 		logf("ERROR: could not start the interface server: %v", err)
@@ -55,6 +68,7 @@ func startGlassUI() {
 	}
 	bridgeURL = url
 	logf("Glass interface: %s", url)
+	logf("License store: %s", storeOrigin())
 	openGlassWindow()
 }
 

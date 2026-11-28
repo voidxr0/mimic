@@ -6,7 +6,9 @@
 package uiweb
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -45,11 +47,20 @@ type Action struct {
 
 // Hooks connect the HTTP side to the recorder. Action returns a message to show
 // the caller when the request must be refused, or "" when it was accepted.
+//
+// Store is the origin of the licence Worker. The embedded page asks this server
+// for /api/store and /api/redeem, and the server forwards those two paths there:
+// the page stays on one origin, so the Worker needs no CORS, and paying inside
+// the app unlocks the app. Empty means "no store configured".
 type Hooks struct {
 	State  func() State
 	List   func() ([]macrolib.Meta, error)
 	Action func(Action) string
+	Store  string
 }
+
+// storeClient bounds how long a licence check may take before the panel gives up.
+var storeClient = &http.Client{Timeout: 12 * time.Second}
 
 func handler(assets fs.FS, hooks Hooks) http.Handler {
 	mux := http.NewServeMux()
@@ -70,7 +81,7 @@ func handler(assets fs.FS, hooks Hooks) http.Handler {
 				macros = list
 			}
 		}
-		writeJSON(w, struct {
+		writeJSON(w, http.StatusOK, struct {
 			Macros []macrolib.Meta `json:"macros"`
 		}{macros})
 	})
@@ -101,14 +112,81 @@ func handler(assets fs.FS, hooks Hooks) http.Handler {
 		writeState(w, hooks)
 	})
 
+	mux.HandleFunc("/api/store", func(w http.ResponseWriter, r *http.Request) {
+		forwardStore(w, r, hooks)
+	})
+
+	mux.HandleFunc("/api/redeem", func(w http.ResponseWriter, r *http.Request) {
+		forwardStore(w, r, hooks)
+	})
+
 	mux.Handle("/", http.FileServer(http.FS(assets)))
 	return mux
 }
 
-func writeJSON(w http.ResponseWriter, body any) {
+// forwardStore passes a licence request to the licence Worker and copies its
+// answer back verbatim, so the panel's own fetch calls stay same-origin.
+func forwardStore(w http.ResponseWriter, r *http.Request, hooks Hooks) {
+	if hooks.Store == "" {
+		writeJSON(w, http.StatusServiceUnavailable, struct {
+			Error string `json:"error"`
+		}{"This build has no store configured, so it can't check a key."})
+		return
+	}
+
+	var body io.Reader
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, struct {
+				Error string `json:"error"`
+			}{"That request was too large."})
+			return
+		}
+		body = bytes.NewReader(data)
+	}
+
+	target := strings.TrimRight(hooks.Store, "/") + r.URL.Path
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, struct {
+			Error string `json:"error"`
+		}{"Couldn't reach the store."})
+		return
+	}
+	if contentType := r.Header.Get("Content-Type"); contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+
+	res, err := storeClient.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, struct {
+			Error string `json:"error"`
+		}{"Couldn't reach the store — check your connection."})
+		return
+	}
+	defer res.Body.Close()
+
+	answer, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, struct {
+			Error string `json:"error"`
+		}{"The store's answer was cut off."})
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(res.StatusCode)
+	_, _ = w.Write(answer)
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
 }
 
@@ -117,7 +195,7 @@ func writeState(w http.ResponseWriter, hooks Hooks) {
 	if hooks.State != nil {
 		state = hooks.State()
 	}
-	writeJSON(w, struct {
+	writeJSON(w, http.StatusOK, struct {
 		State
 		Bridge bool `json:"bridge"`
 	}{state, true})
