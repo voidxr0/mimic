@@ -104,6 +104,11 @@ key is verified against the store online, but the result is kept in the
 browser, so anyone who edits `localStorage` can still unlock — the licence check
 decides whether money changed hands, not whether a determined user can cheat.
 
+## Support
+
+If Mimic saves you some clicking, you can [buy me a coffee](https://buymeacoffee.com/voidxr)
+— the same link sits in the interface footer.
+
 ## Layout
 
 ```
