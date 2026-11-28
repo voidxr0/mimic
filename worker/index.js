@@ -13,10 +13,16 @@
 
 const GUMROAD_VERIFY = "https://api.gumroad.com/v2/licenses/verify";
 const QUARTER_DAYS = 92;
+const STORE_TIMEOUT_MS = 8000;
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/license") {
+      // Lets the panel hide the demo unlock once keys can actually be checked.
+      return json({ configured: products(env).length > 0 });
+    }
 
     if (url.pathname === "/api/redeem") {
       if (request.method !== "POST") return json({ error: "Use POST." }, 405);
@@ -68,7 +74,12 @@ async function redeem(request, env) {
   }
 
   for (const product of list) {
-    const purchase = await verifyWithGumroad(product.id, key);
+    let purchase;
+    try {
+      purchase = await verifyWithGumroad(product.id, key);
+    } catch (err) {
+      return json({ error: "The store didn't answer. Try again in a moment." }, 502);
+    }
     if (!purchase) continue; // not a key for this product
 
     const problem = purchaseProblem(product.plan, purchase);
@@ -76,9 +87,7 @@ async function redeem(request, env) {
 
     return json({
       plan: product.plan,
-      expiresAt:
-        product.plan === "quarterly" ? quarterlyExpiry(purchase) : "",
-      product: typeof purchase.product_name === "string" ? purchase.product_name : "",
+      expiresAt: product.plan === "quarterly" ? quarterlyExpiry(purchase) : "",
     });
   }
 
@@ -98,6 +107,7 @@ async function verifyWithGumroad(productId, licenseKey) {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: form,
+    signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
   });
   if (!res.ok) return null;
 
@@ -107,13 +117,13 @@ async function verifyWithGumroad(productId, licenseKey) {
 }
 
 /**
- * Refunds, chargebacks and dead subscriptions revoke access. A *cancelled* but
+ * Refunds, chargebacks and dead subscriptions are refused. A *cancelled* but
  * still-paid-for subscription keeps working until its end date, which
  * quarterlyExpiry() reports.
  */
 function purchaseProblem(plan, purchase) {
   if (purchase.refunded) return "That purchase was refunded.";
-  if (purchase.chargebacked || purchase.disputed) return "That payment was disputed.";
+  if (purchase.chargebacked) return "That payment was disputed.";
 
   if (plan === "quarterly") {
     if (isPast(purchase.subscription_ended_at)) return "That subscription has ended.";

@@ -63,9 +63,10 @@ python3 -m http.server 3000 -d ui   # then open http://localhost:3000
 - **Paid plans** for custom themes — **€1 per 3 months** or **€10 lifetime** —
   sold as license keys and **verified online**: the buyer pays at the store,
   pastes the key, and `worker/index.js` checks it with the store before
-  anything unlocks. Refunds, chargebacks and lapsed subscriptions are refused;
-  the quarterly plan carries the subscription's own end date. Unconfigured, the
-  paywall offers an explicitly-labelled demo unlock.
+  anything unlocks. The key is re-checked at most once a day: a renewal extends
+  the pass, and a refunded or charged-back purchase loses access. With no
+  product ids configured there is nothing to sell, so the paywall offers a
+  labelled demo unlock instead.
 - **Rebindable trigger keys** with conflict detection.
 - **Always on top** via a Document Picture-in-Picture window that keeps working
   while floating.
@@ -92,11 +93,23 @@ To switch it on:
 
 `POST /api/redeem` takes `{"key": "…"}` and answers
 `{"plan": "lifetime" | "quarterly", "expiresAt": "…"}`, or an error: **403**
-for a refunded, disputed or lapsed purchase, **404** for a key that isn't
-Mimic's, **503** when no product ids are configured. The store is queried with
-`increment_uses_count=false`, so checking never burns one of the buyer's uses.
-A stored key is re-checked quietly when a quarterly pass is within a week of
-ending, so renewals extend it and refunds end it.
+for a refunded, charged-back or finished purchase, **404** for a key that isn't
+Mimic's, **502** when the store doesn't answer, **503** when no product ids are
+configured. The store is queried with `increment_uses_count=false`, so checking
+never burns one of the buyer's uses.
+
+**What a pass means.** Lifetime lasts while the purchase stands. A quarterly
+pass ends on the subscription's own end date when the store reports one;
+otherwise it lasts 92 days from redemption, which is what a cancelled
+subscription that still has paid-for time left falls back to — a cancellation
+never cuts a period short. Access is re-checked at most once a day while the
+page is open: a renewal pushes the end date out, and a refund or chargeback ends
+access on the next check. If the store can't be reached, nothing changes and the
+device keeps what it already had.
+
+`GET /api/license` answers `{"configured": true|false}`. The panel uses it to
+hide the demo unlock once keys can actually be checked, so a live store never
+hands out the paid feature for free.
 
 ## Status
 

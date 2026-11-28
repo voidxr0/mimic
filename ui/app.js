@@ -81,8 +81,8 @@ const CUSTOM_KEY = "mm.customThemes";
    what unlocks the feature: the Worker in worker/index.js verifies it with the
    store before anything is granted. Leave the links empty to run the demo. */
 const PLANS = {
-  quarterly: { price: "€1", period: "/ 3 months", days: 92 },
-  lifetime: { price: "€10", period: "once", days: 0 },
+  quarterly: { price: "€1", period: "/ 3 months" },
+  lifetime: { price: "€10", period: "once" },
 };
 
 const CHECKOUT_URLS = {
@@ -90,7 +90,7 @@ const CHECKOUT_URLS = {
   lifetime: "",
 };
 
-const API = { redeem: "/api/redeem" };
+const API = { redeem: "/api/redeem", license: "/api/license" };
 
 const DEFAULTS = {
   theme: "aurora",
@@ -99,6 +99,7 @@ const DEFAULTS = {
   plan: "none",
   planExpires: "",
   licenseKey: "",
+  licenseChecked: "",
 };
 const prefs = { ...DEFAULTS };
 
@@ -344,7 +345,7 @@ function deleteTheme() {
   toast(theme ? `Deleted “${theme.name}”` : "Theme deleted");
 }
 
-/* --- €1 unlock ---------------------------------------------------------- */
+/* --- paid plans --------------------------------------------------------- */
 
 function hasPaidPlan() {
   if (prefs.plan === "lifetime") return true;
@@ -367,10 +368,8 @@ function planExpiryLabel() {
 
 function grantPlan(plan, expiresAt) {
   prefs.plan = plan === "quarterly" ? "quarterly" : "lifetime";
-  prefs.planExpires =
-    prefs.plan === "quarterly"
-      ? expiresAt || new Date(Date.now() + PLANS.quarterly.days * 86400000).toISOString()
-      : "";
+  prefs.planExpires = prefs.plan === "quarterly" ? expiresAt || "" : "";
+  prefs.licenseChecked = new Date().toISOString();
   savePrefs();
   syncUnlockUI();
 }
@@ -380,7 +379,8 @@ function openPaywall() {
   if (prefs.plan === "quarterly" && !hasPaidPlan()) {
     ui.payNote.textContent = `Your 3-month pass ended on ${planExpiryLabel()}. Renew to keep creating themes.`;
   } else if (configured) {
-    ui.payNote.textContent = "Secure checkout by Stripe. You come straight back here after paying.";
+    ui.payNote.textContent =
+      "Paying at the store gives you a license key — paste it below to unlock.";
   } else {
     ui.payNote.textContent =
       "No store links configured yet, so keys can't be bought — only the demo unlock works.";
@@ -416,13 +416,14 @@ async function redeemKey(key) {
     body: JSON.stringify({ key }),
   });
   const data = await res.json().catch(() => null);
+
   if (!res.ok || !data || !data.plan) {
-    const message =
-      (data && data.error) ||
-      (res.status === 404
-        ? "That key isn't valid for Mimic."
-        : "Couldn't reach the license server.");
-    throw new Error(message);
+    const error = new Error((data && data.error) || "Couldn't reach the license server.");
+    error.status = res.status;
+    throw error;
+  }
+  if (data.plan === "quarterly" && !Number.isFinite(Date.parse(data.expiresAt || ""))) {
+    throw new Error("The store didn't say when that pass ends.");
   }
   return data;
 }
@@ -462,30 +463,46 @@ async function submitLicense() {
   }
 }
 
-/* A stored key is re-checked when a quarterly pass is close to running out, so
-   a renewal extends it and a refund ends it without the buyer doing anything. */
+/* A stored key is re-checked at most once a day while the page is open, so a
+   renewal extends the pass on its own. An explicit refusal from the store —
+   refunded, charged back, subscription over — ends access straight away; a
+   network failure changes nothing and keeps whatever the device already has. */
+const LICENSE_CHECK_MS = 24 * 3600 * 1000;
+
 async function refreshLicense() {
   if (!prefs.licenseKey) return;
-  if (prefs.plan === "lifetime") return;
-
-  const until = Date.parse(prefs.planExpires || "");
-  const soon = !Number.isFinite(until) || until - Date.now() < 7 * 86400000;
-  if (hasPaidPlan() && !soon) return;
+  const checked = Date.parse(prefs.licenseChecked || "");
+  if (Number.isFinite(checked) && Date.now() - checked < LICENSE_CHECK_MS) return;
 
   try {
     const data = await redeemKey(prefs.licenseKey);
-    const changed =
-      data.plan !== prefs.plan ||
-      (data.expiresAt || "") !== (prefs.planExpires || "") ||
-      !hasPaidPlan();
-    if (changed) {
-      prefs.plan = data.plan;
-      prefs.planExpires = data.expiresAt || "";
-      savePrefs();
-      syncUnlockUI();
-    }
+    prefs.plan = data.plan;
+    prefs.planExpires = data.expiresAt || "";
+    prefs.licenseChecked = new Date().toISOString();
+    savePrefs();
+    syncUnlockUI();
   } catch (err) {
-    /* offline or revoked — keep what's on the device until they redeem again */
+    if (err.status !== 403 && err.status !== 404) return; // offline, or the store is down
+    prefs.plan = "none";
+    prefs.planExpires = "";
+    prefs.licenseKey = "";
+    prefs.licenseChecked = "";
+    savePrefs();
+    syncUnlockUI();
+    toast(err.message || "That licence is no longer valid");
+  }
+}
+
+/* A deployment that can check keys shouldn't also hand out a free demo unlock;
+   the demo button only makes sense before any product is configured. */
+async function checkStoreConfig() {
+  try {
+    const res = await fetch(API.license, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    ui.demoUnlock.hidden = Boolean(data && data.configured);
+  } catch (err) {
+    /* no Worker behind the page: the preview keeps the demo unlock */
   }
 }
 
@@ -1127,6 +1144,7 @@ updateCount();
 setMode("idle");
 
 refreshLicense();
+checkStoreConfig();
 
 /* ========================================================== recorder bridge */
 
