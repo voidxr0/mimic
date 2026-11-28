@@ -49,8 +49,10 @@ python3 -m http.server 3000 -d ui   # then open http://localhost:3000
   specular highlights and a colour field behind the panel to bend.
 - **Five themes** plus **custom theme creation**: pick three glow colours and a
   base, live preview, saved locally and carried in share links.
-- **€1 gate** on custom themes, wired for a Stripe Payment Link (`PAYMENT_LINK`
-  in `ui/app.js`). Unconfigured, it offers an explicitly-labelled demo unlock.
+- **Paid plans** for custom themes — **€1 per 3 months** or **€10 lifetime** —
+  wired for two Stripe Payment Links (`PAYMENT_LINKS` in `ui/app.js`). The
+  quarterly plan carries an expiry; unconfigured, the paywall offers an
+  explicitly-labelled demo unlock.
 - **Rebindable trigger keys** with conflict detection.
 - **Always on top** via a Document Picture-in-Picture window that keeps working
   while floating.

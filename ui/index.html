@@ -150,7 +150,7 @@
                 <b id="createThemeLabel">Create your own theme</b>
                 <small id="createThemeSub">Pick your own glow colours</small>
               </span>
-              <span class="price-badge" id="unlockBadge">€1</span>
+              <span class="price-badge" id="unlockBadge">From €1</span>
             </button>
           </section>
 
@@ -235,16 +235,26 @@
     <aside class="modal" id="paywall" aria-label="Unlock custom themes" aria-hidden="true">
       <div class="modal-scrim" data-close-paywall></div>
       <div class="modal-card paywall">
-        <span class="paywall-badge">€1 · one time</span>
-        <h2>Unlock custom themes</h2>
-        <p class="paywall-lede">Build your own glass palettes and keep them on this device.</p>
-        <ul class="paywall-list">
-          <li>Unlimited custom themes</li>
-          <li>Live preview while you pick</li>
-          <li>Carried inside share links</li>
-        </ul>
-        <button class="btn btn-solid" id="payBtn" type="button">Pay €1</button>
-        <button class="btn btn-ghost" id="demoUnlockBtn" type="button">Unlock in demo mode</button>
+        <span class="paywall-badge">Custom themes</span>
+        <h2>Pick a plan</h2>
+        <p class="paywall-lede">Unlimited custom themes, live preview, and they travel inside your share links.</p>
+
+        <div class="plans">
+          <button class="plan" id="planQuarterly" type="button">
+            <span class="plan-head"><b>Quarterly</b><span class="plan-price">€1<small>/ 3 months</small></span></span>
+            <span class="plan-note">Renews every 3 months</span>
+            <span class="plan-cta">Continue — €1</span>
+          </button>
+
+          <button class="plan is-best" id="planLifetime" type="button">
+            <span class="plan-badge">Best value</span>
+            <span class="plan-head"><b>Lifetime</b><span class="plan-price">€10<small>once</small></span></span>
+            <span class="plan-note">Pay once, keep it forever</span>
+            <span class="plan-cta">Continue — €10</span>
+          </button>
+        </div>
+
+        <button class="btn btn-ghost" id="demoUnlockBtn" type="button">Try it in demo mode</button>
         <p class="fine" id="payNote">Demo mode unlocks locally and takes no payment.</p>
       </div>
     </aside>

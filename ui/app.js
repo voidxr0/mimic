@@ -53,7 +53,8 @@ const ui = {
   saveTheme: $("saveThemeBtn"),
   deleteTheme: $("deleteThemeBtn"),
   paywall: $("paywall"),
-  payBtn: $("payBtn"),
+  planQuarterly: $("planQuarterly"),
+  planLifetime: $("planLifetime"),
   demoUnlock: $("demoUnlockBtn"),
   payNote: $("payNote"),
 };
@@ -62,13 +63,21 @@ const THEMES = ["aurora", "graphite", "sunset", "sea", "ink"];
 const STORAGE_KEY = "mm.prefs";
 const CUSTOM_KEY = "mm.customThemes";
 
-/* Stripe Payment Link for the €1 custom-theme unlock.
-   Stripe dashboard → Payment links → new link, €1 one-time product, and set the
-   link's "after payment" redirect to this page with ?paid=1 appended. Paste the
-   link below. Left empty, the paywall offers a local demo unlock instead. */
-const PAYMENT_LINK = "";
+/* Pricing for custom themes. Each plan needs its own Stripe Payment Link, and
+   each link's "after payment" redirect must return to this page with
+   ?paid=quarterly or ?paid=lifetime so the plan is known on the way back.
+   Leave them empty to run the demo unlock instead. */
+const PLANS = {
+  quarterly: { price: "€1", period: "/ 3 months", days: 92 },
+  lifetime: { price: "€10", period: "once", days: 0 },
+};
 
-const DEFAULTS = { theme: "aurora", recordKey: "F9", playKey: "F10", customUnlocked: false };
+const PAYMENT_LINKS = {
+  quarterly: "",
+  lifetime: "",
+};
+
+const DEFAULTS = { theme: "aurora", recordKey: "F9", playKey: "F10", plan: "none", planExpires: "" };
 const prefs = { ...DEFAULTS };
 
 let customThemes = [];
@@ -95,9 +104,15 @@ function loadPrefs() {
   } catch (err) {
     /* storage unavailable — defaults are fine */
   }
+  // older saves used a single boolean unlock
+  if (prefs.customUnlocked) {
+    if (!prefs.plan || prefs.plan === "none") prefs.plan = "lifetime";
+    delete prefs.customUnlocked;
+  }
   if (!THEMES.includes(prefs.theme)) prefs.theme = DEFAULTS.theme;
   if (typeof prefs.recordKey !== "string") prefs.recordKey = DEFAULTS.recordKey;
   if (typeof prefs.playKey !== "string") prefs.playKey = DEFAULTS.playKey;
+  if (!["none", "quarterly", "lifetime"].includes(prefs.plan)) prefs.plan = "none";
 }
 
 function savePrefs() {
@@ -229,7 +244,7 @@ function renderThemeChips() {
 }
 
 function syncUnlockUI() {
-  const unlocked = !!prefs.customUnlocked;
+  const unlocked = hasPaidPlan();
   ui.unlockBadge.hidden = unlocked;
   const active = customThemes.find((theme) => theme.id === prefs.theme);
   if (active) {
@@ -237,7 +252,7 @@ function syncUnlockUI() {
     ui.createSub.textContent = "Change colours or delete it";
   } else {
     ui.createLabel.textContent = unlocked ? "Create another theme" : "Create your own theme";
-    ui.createSub.textContent = unlocked ? "Pick your own glow colours" : "Unlock once for €1";
+    ui.createSub.textContent = unlocked ? "Pick your own glow colours" : "From €1 — see plans";
   }
 }
 
@@ -309,43 +324,77 @@ function deleteTheme() {
 
 /* --- €1 unlock ---------------------------------------------------------- */
 
+function hasPaidPlan() {
+  if (prefs.plan === "lifetime") return true;
+  if (prefs.plan === "quarterly") {
+    const until = Date.parse(prefs.planExpires || "");
+    return Number.isFinite(until) ? until > Date.now() : false;
+  }
+  return false;
+}
+
+function planExpiryLabel() {
+  const until = Date.parse(prefs.planExpires || "");
+  if (!Number.isFinite(until)) return "";
+  return new Date(until).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function grantPlan(plan) {
+  prefs.plan = plan === "quarterly" ? "quarterly" : "lifetime";
+  prefs.planExpires =
+    prefs.plan === "quarterly"
+      ? new Date(Date.now() + PLANS.quarterly.days * 86400000).toISOString()
+      : "";
+  savePrefs();
+  syncUnlockUI();
+}
+
 function openPaywall() {
-  ui.payNote.textContent = PAYMENT_LINK
-    ? "Secure checkout by Stripe. You come straight back here after paying."
-    : "No Stripe payment link configured yet — demo mode unlocks locally and takes no payment.";
+  const configured = PAYMENT_LINKS.quarterly || PAYMENT_LINKS.lifetime;
+  if (prefs.plan === "quarterly" && !hasPaidPlan()) {
+    ui.payNote.textContent = `Your 3-month pass ended on ${planExpiryLabel()}. Renew to keep creating themes.`;
+  } else if (configured) {
+    ui.payNote.textContent = "Secure checkout by Stripe. You come straight back here after paying.";
+  } else {
+    ui.payNote.textContent =
+      "No Stripe links configured yet — demo mode unlocks locally and takes no payment.";
+  }
   modalOpen(ui.paywall, true);
 }
 
-function unlockCustomThemes(message) {
-  prefs.customUnlocked = true;
-  savePrefs();
-  syncUnlockUI();
+function demoUnlock() {
+  grantPlan("lifetime");
   modalOpen(ui.paywall, false);
-  toast(message);
+  toast("Demo unlock — no payment taken");
   openEditor(null);
 }
 
-function startCheckout() {
-  if (!PAYMENT_LINK) {
-    ui.payNote.textContent =
-      "Set PAYMENT_LINK in app.js to your Stripe payment link, then this button opens real checkout.";
-    toast("Add your Stripe payment link first");
+function startCheckout(plan) {
+  const link = PAYMENT_LINKS[plan];
+  if (!link) {
+    ui.payNote.textContent = `Set PAYMENT_LINKS.${plan} in app.js — a Stripe link for ${PLANS[plan].price} ${PLANS[plan].period}, with its "after payment" redirect set to this page plus ?paid=${plan}.`;
+    toast(`No ${plan} payment link configured`);
     return;
   }
-  // The return trip is configured on the Payment Link itself
-  // ("after payment" → this page with ?paid=1), which handlePaidReturn() reads.
-  location.href = PAYMENT_LINK;
+  location.href = link;
 }
 
 function handlePaidReturn() {
   const params = new URLSearchParams(location.search);
-  if (!["paid", "unlocked", "success"].some((key) => params.get(key))) return false;
-  if (!prefs.customUnlocked) {
-    prefs.customUnlocked = true;
-    savePrefs();
-    syncUnlockUI();
-    toast("Unlocked — thanks for the €1!");
-  }
+  const paid = params.get("paid") || params.get("plan") || params.get("unlocked");
+  if (!paid) return false;
+  const value = String(paid).toLowerCase();
+  const plan = value === "lifetime" || value === "once" ? "lifetime" : "quarterly";
+  grantPlan(plan);
+  toast(
+    plan === "lifetime"
+      ? "Lifetime unlocked — thank you!"
+      : `Quarterly pass active until ${planExpiryLabel()}`
+  );
   return true;
 }
 
@@ -880,7 +929,7 @@ ui.themes.addEventListener("click", (event) => {
 });
 
 ui.createBtn.addEventListener("click", () => {
-  if (!prefs.customUnlocked) {
+  if (!hasPaidPlan()) {
     openPaywall();
     return;
   }
@@ -896,8 +945,9 @@ ui.editor.addEventListener("click", (event) => {
 ui.saveTheme.addEventListener("click", saveTheme);
 ui.deleteTheme.addEventListener("click", deleteTheme);
 
-ui.payBtn.addEventListener("click", startCheckout);
-ui.demoUnlock.addEventListener("click", () => unlockCustomThemes("Demo unlock — no payment taken"));
+ui.planQuarterly.addEventListener("click", () => startCheckout("quarterly"));
+ui.planLifetime.addEventListener("click", () => startCheckout("lifetime"));
+ui.demoUnlock.addEventListener("click", demoUnlock);
 ui.paywall.addEventListener("click", (event) => {
   if (event.target.closest("[data-close-paywall]")) modalOpen(ui.paywall, false);
 });

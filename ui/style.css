@@ -1496,3 +1496,76 @@ body.floating .sheet-panel { border-radius: 0; }
   text-align: center;
   color: var(--ink-faint);
 }
+
+/* ============================================================
+   Pricing plans inside the paywall
+   ============================================================ */
+
+.plans { display: grid; gap: 9px; margin: 4px 0 12px; }
+
+.plan {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.18s;
+}
+
+.plan:hover { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.24); }
+.plan:active { transform: scale(0.99); }
+
+.plan.is-best {
+  background: linear-gradient(180deg, rgba(143, 184, 255, 0.16), rgba(143, 184, 255, 0.05));
+  border-color: rgba(160, 195, 255, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 16px 34px -24px rgba(120, 160, 255, 0.95);
+}
+
+.plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.plan-head b { font-size: 13px; font-weight: 620; }
+
+.plan-price {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-price small {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0;
+  color: var(--ink-faint);
+}
+
+.plan-note { font-size: 11px; color: var(--ink-faint); }
+
+.plan-cta { margin-top: 7px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
+.plan.is-best .plan-cta { color: #d3e2ff; }
+
+.plan-badge {
+  position: absolute;
+  top: -8px;
+  right: 12px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #0b0d16;
+  background: linear-gradient(180deg, #eaf1ff, #b7d1ff);
+  box-shadow: 0 6px 14px -8px rgba(150, 190, 255, 0.9);
+}
+
+.paywall #demoUnlockBtn { width: 100%; height: 36px; }
