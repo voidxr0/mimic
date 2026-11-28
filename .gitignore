@@ -8,3 +8,6 @@ Thumbs.db
 
 # scratch output used while building (docs/ holds the curated screenshots)
 artifacts/
+
+# never commit deploy credentials
+.deploy_key*
