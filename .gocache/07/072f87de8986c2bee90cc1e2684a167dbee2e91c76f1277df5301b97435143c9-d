@@ -1,0 +1,3 @@
+./uiweb.go
+./store_test.go
+./update_test.go
