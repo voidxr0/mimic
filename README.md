@@ -30,8 +30,12 @@ shape the look, rebind the triggers, keep it always-on-top and share macros.
 - Replay through `SendInput`, mapped across the full virtual desktop, so
   multi-monitor macros land where you recorded them.
 - Hotkeys: **F9** record / stop, **F10** play. Repeat count is on the panel.
-- Macros are saved as readable JSON next to the exe (`%AppData%\Mimic` if that
-  folder isn't writable).
+- **A library of macros, not just one.** Each macro is its own readable JSON
+  file in `macros/` next to the exe (`%AppData%\Mimic\macros` when that folder
+  isn't writable). The panel's macro menu lists every one of them with its step
+  count and length — click a macro to open it, rename or delete it from the row,
+  and “New macro” starts a fresh capture. An existing single `macro.json` is
+  imported once as “First macro”.
 - Run as administrator if you're automating an elevated window.
 
 ### Build it
@@ -128,6 +132,7 @@ macro.go                      JSON save / load
 ui/                           the liquid-glass interface (embedded in the exe)
 bridge.go                     serves ui/ on loopback, opens the app window
 internal/uiweb/               that server + JSON API, pure Go, testable anywhere
+internal/macrolib/            the macro library: one file per macro, no Win32
 worker/index.js               license check endpoint (POST /api/redeem)
 sites.json                    deploy manifest (worker + ui/ as static assets)
 tools/icon/                   icon generator

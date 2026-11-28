@@ -30,6 +30,12 @@
       </div>
 
       <div class="app-actions">
+        <button class="icon-btn" id="macrosBtn" type="button" aria-label="Open the macro library" aria-expanded="false" aria-controls="macrosSheet" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6.5h16M4 12h16M4 17.5h10" />
+          </svg>
+        </button>
+
         <button class="icon-btn" id="settingsBtn" type="button" aria-label="Open settings" aria-expanded="false" aria-controls="settingsSheet">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h8M16 7h4M4 17h4M12 17h8" />
@@ -111,7 +117,7 @@
     <footer class="app-foot">
       <div class="file">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2c.7 0 1.4.3 1.9.8l1 1a2 2 0 0 0 1.4.6h5.5A2.5 2.5 0 0 1 21 9.9v6.6A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"></path></svg>
-        <code>macro.json</code>
+        <code id="fileLabel">macro.json</code>
       </div>
       <a
         class="coffee"
@@ -205,6 +211,33 @@
               <button class="btn" id="importBtn" type="button">Import</button>
             </div>
             <input class="share-input" id="shareInput" type="text" spellcheck="false" placeholder="Paste a share link here, then Import" />
+          </section>
+        </div>
+      </div>
+    </aside>
+
+    <!-- macro library -->
+    <aside class="sheet" id="macrosSheet" aria-label="Macro library" aria-hidden="true">
+      <div class="sheet-scrim" data-close-macros></div>
+      <div class="sheet-panel">
+        <header class="sheet-head">
+          <h2>Macros</h2>
+          <button class="icon-btn icon-btn-sm" id="closeMacros" type="button" aria-label="Close the macro library">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+          </button>
+        </header>
+
+        <div class="sheet-body">
+          <p class="hint-line" id="macroHint">Click a macro to open it.</p>
+          <ul class="macro-list" id="macroList"></ul>
+
+          <section class="group">
+            <h3>Current capture</h3>
+            <div class="share-row">
+              <button class="btn" id="newMacroBtn" type="button">New macro</button>
+              <button class="btn btn-solid" id="saveMacroBtn" type="button">Save as…</button>
+            </div>
+            <input class="share-input" id="macroNameInput" type="text" spellcheck="false" placeholder="Name this macro" />
           </section>
         </div>
       </div>

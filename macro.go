@@ -1,105 +1,158 @@
 package main
 
-// Event model and persistence of recorded macros.
+// The macro library: one JSON file per macro, plus the buffer the recorder
+// fills. The interface's menu lists the folder, and opening a macro replaces
+// the buffer with that macro's events.
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
+	"sync"
+
+	"mimic/internal/macrolib"
 )
+
+type Event = macrolib.Event
+type MacroFile = macrolib.Macro
 
 const (
-	kindKey    = "key"
-	kindMove   = "move"
-	kindButton = "button"
-	kindWheel  = "wheel"
+	kindKey    = macrolib.KindKey
+	kindMove   = macrolib.KindMove
+	kindButton = macrolib.KindButton
+	kindWheel  = macrolib.KindWheel
 )
 
-// Event is one recorded input event. Delay is the wait (in ms) before the
-// event is replayed, which keeps playback at the speed it was recorded.
-type Event struct {
-	Kind   string `json:"kind"`
-	Delay  int64  `json:"delay_ms,omitempty"`
-	Down   bool   `json:"down,omitempty"`
-	VK     uint32 `json:"vk,omitempty"`
-	Ext    bool   `json:"extended,omitempty"`
-	X      int32  `json:"x,omitempty"`
-	Y      int32  `json:"y,omitempty"`
-	Button int    `json:"button,omitempty"` // 0 left, 1 right, 2 middle
-	Delta  int32  `json:"wheel,omitempty"`
-}
+var (
+	currentMu   sync.Mutex
+	currentName string
+)
 
-// MacroFile is the on-disk format.
-type MacroFile struct {
-	Created string  `json:"created"`
-	Count   int     `json:"count"`
-	Events  []Event `json:"events"`
-}
-
-// macroFilePath returns a writable path for the macro file: next to the exe if
-// that folder is writable, otherwise under %AppData%.
-func macroFilePath() string {
-	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "macro.json")
-		if f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
-			f.Close()
-			return p
-		}
+func macroFolder() string {
+	dir, err := macrolib.Dir()
+	if err != nil {
+		return "macros"
 	}
-	if dir, err := os.UserConfigDir(); err == nil {
-		d := filepath.Join(dir, "MacroMaker")
-		if os.MkdirAll(d, 0o755) == nil {
-			return filepath.Join(d, "macro.json")
-		}
-	}
-	return "macro.json"
+	return dir
 }
 
+func getCurrentMacro() string {
+	currentMu.Lock()
+	defer currentMu.Unlock()
+	return currentName
+}
+
+func setCurrentMacro(name string) {
+	currentMu.Lock()
+	currentName = name
+	currentMu.Unlock()
+}
+
+func listMacros() ([]macrolib.Meta, error) {
+	return macrolib.List(macroFolder())
+}
+
+// saveMacro writes the buffer over the open macro, starting a new one when
+// nothing is open.
 func saveMacro() {
-	evs := snapshotEvents()
-	if len(evs) == 0 {
+	events := snapshotEvents()
+	if len(events) == 0 {
 		logf("Nothing to save - record something first.")
 		return
 	}
-	mf := MacroFile{
-		Created: time.Now().Format(time.RFC3339),
-		Count:   len(evs),
-		Events:  evs,
+	name := getCurrentMacro()
+	if name == "" {
+		name = macrolib.NextName(macroFolder())
 	}
-	data, err := json.MarshalIndent(mf, "", "  ")
-	if err != nil {
-		logf("ERROR: could not encode macro: %v", err)
+	if err := macrolib.Save(macroFolder(), name, MacroFile{Events: events}); err != nil {
+		logf("ERROR: could not save %q: %v", name, err)
 		return
 	}
-	path := macroFilePath()
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		logf("ERROR: could not write %s: %v", path, err)
-		return
-	}
-	logf("Saved %d events to %s", len(evs), path)
+	setCurrentMacro(name)
+	logf("Saved %q with %d events", name, len(events))
 }
 
-func loadMacro() {
-	path := macroFilePath()
-	info, err := os.Stat(path)
-	if err != nil || info.Size() == 0 {
-		logf("No saved macro found at %s", path)
+// saveMacroAs writes the buffer as a macro with the given name.
+func saveMacroAs(name string) {
+	events := snapshotEvents()
+	if len(events) == 0 {
+		logf("Nothing to save - record something first.")
 		return
 	}
-	data, err := os.ReadFile(path)
+	clean := macrolib.CleanName(name)
+	if err := macrolib.Save(macroFolder(), clean, MacroFile{Events: events}); err != nil {
+		logf("ERROR: could not save %q: %v", clean, err)
+		return
+	}
+	setCurrentMacro(clean)
+	logf("Saved %q with %d events", clean, len(events))
+}
+
+// openMacro loads a stored macro into the buffer.
+func openMacro(name string) {
+	macro, err := macrolib.Load(macroFolder(), name)
 	if err != nil {
-		logf("ERROR: could not read %s: %v", path, err)
+		logf("ERROR: could not open %q: %v", name, err)
 		return
 	}
-	var mf MacroFile
-	if err := json.Unmarshal(data, &mf); err != nil {
-		logf("ERROR: %s is not a valid macro file: %v", path, err)
+	setEvents(macro.Events)
+	setCurrentMacro(macrolib.CleanName(name))
+	logf("Opened %q with %d events", name, len(macro.Events))
+}
+
+// loadMacro backs the native Load button: reopen the current macro, or the most
+// recent one when nothing is open.
+func loadMacro() {
+	name := getCurrentMacro()
+	if name == "" {
+		list, err := listMacros()
+		if err != nil || len(list) == 0 {
+			logf("No saved macros in %s", macroFolder())
+			return
+		}
+		name = list[0].Name
+	}
+	openMacro(name)
+}
+
+func deleteMacroByName(name string) {
+	if err := macrolib.Delete(macroFolder(), name); err != nil {
+		logf("ERROR: could not delete %q: %v", name, err)
 		return
 	}
-	setEvents(mf.Events)
-	logf("Loaded %d events from %s", len(mf.Events), path)
+	if getCurrentMacro() == macrolib.CleanName(name) {
+		setCurrentMacro("")
+	}
+	logf("Deleted %q", name)
+}
+
+func renameMacro(from, to string) {
+	if err := macrolib.Rename(macroFolder(), from, to); err != nil {
+		logf("ERROR: %v", err)
+		return
+	}
+	if getCurrentMacro() == macrolib.CleanName(from) {
+		setCurrentMacro(macrolib.CleanName(to))
+	}
+	logf("Renamed %q to %q", from, macrolib.CleanName(to))
+}
+
+func newMacro() {
+	clearEvents()
+	setCurrentMacro("")
+	logf("New macro - record to fill it.")
+}
+
+// importLegacyMacro moves the old single macro.json into the library once.
+func importLegacyMacro() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	legacy := filepath.Join(filepath.Dir(exe), "macro.json")
+	if ok, err := macrolib.ImportLegacy(macroFolder(), legacy, "First macro"); err == nil && ok {
+		logf("Imported the old macro.json as \"First macro\"")
+	}
 }
 
 func macroSummary(count int) string {

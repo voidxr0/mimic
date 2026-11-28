@@ -31,6 +31,15 @@ const ui = {
   settingsBtn: $("settingsBtn"),
   sheet: $("settingsSheet"),
   closeSettings: $("closeSettings"),
+  macrosBtn: $("macrosBtn"),
+  macrosSheet: $("macrosSheet"),
+  closeMacros: $("closeMacros"),
+  macroList: $("macroList"),
+  macroHint: $("macroHint"),
+  newMacroBtn: $("newMacroBtn"),
+  saveMacroBtn: $("saveMacroBtn"),
+  macroNameInput: $("macroNameInput"),
+  fileLabel: $("fileLabel"),
   recordKeyBtn: $("recordKeyBtn"),
   playKeyBtn: $("playKeyBtn"),
   floatSwitch: $("floatSwitch"),
@@ -1124,7 +1133,7 @@ refreshLicense();
 /* When the page is served by mimic.exe the recorder answers on /api/state, and
    the transport controls drive real recording instead of the demo animation.
    Opened from a plain web server, the panel stays a preview. */
-const BRIDGE = { active: false, timer: 0 };
+const BRIDGE = { active: false, timer: 0, macro: "" };
 
 async function detectBridge() {
   try {
@@ -1134,6 +1143,7 @@ async function detectBridge() {
     const snapshot = await res.json();
     if (!snapshot || !snapshot.bridge) return false;
     BRIDGE.active = true;
+    ui.macrosBtn.hidden = false;
     applyBridgeState(snapshot);
     BRIDGE.timer = setInterval(refreshBridge, 400);
     return true;
@@ -1142,18 +1152,29 @@ async function detectBridge() {
   }
 }
 
-async function bridgeAction(action, value) {
+async function bridgeAction(action, extra) {
+  const body = { do: action };
+  if (typeof extra === "number") body.value = extra;
+  else if (extra && typeof extra === "object") Object.assign(body, extra);
+
+  let res;
   try {
-    await fetch("/api/action", {
+    res = await fetch("/api/action", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(value === undefined ? { do: action } : { do: action, value }),
+      body: JSON.stringify(body),
     });
   } catch (err) {
     toast("Couldn't reach the recorder");
-    return;
+    return false;
+  }
+  if (!res.ok) {
+    const message = await res.text().catch(() => "");
+    toast(message.trim() || "The recorder refused that");
+    return false;
   }
   refreshBridge();
+  return true;
 }
 
 async function refreshBridge() {
@@ -1175,6 +1196,9 @@ function applyBridgeState(snapshot) {
   ui.statusTime.textContent = seconds;
   ui.statDuration.textContent = seconds;
 
+  BRIDGE.macro = typeof snapshot.macro === "string" ? snapshot.macro : "";
+  ui.fileLabel.textContent = BRIDGE.macro || "unsaved";
+
   const steps = Number(snapshot.steps || 0);
   if (state.items.length !== steps) {
     rebuildSteps(
@@ -1195,3 +1219,136 @@ detectBridge();
 if (location.hash.startsWith("#m=")) {
   if (applyShare(decodeShare(location.hash))) toast("Shared macro loaded");
 }
+
+/* ============================================================ macro library */
+
+function macrosOpen() {
+  return ui.macrosSheet.classList.contains("is-open");
+}
+
+async function openMacros(open) {
+  ui.macrosSheet.classList.toggle("is-open", open);
+  ui.macrosSheet.setAttribute("aria-hidden", String(!open));
+  ui.macrosBtn.setAttribute("aria-expanded", String(open));
+  if (open) {
+    await renderMacros();
+    ui.closeMacros.focus();
+  } else {
+    ui.macrosBtn.focus();
+  }
+}
+
+const PENCIL_PATH = "M4 20h4L20 8l-4-4L4 16z";
+const TRASH_PATH = "M5 7h14M10 7V5h4v2M7.5 7l.8 13h7.4l.8-13";
+
+function smallIconButton(label, path, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-btn icon-btn-sm";
+  button.setAttribute("aria-label", label);
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  shape.setAttribute("d", path);
+  svg.append(shape);
+  button.append(svg);
+
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+async function renderMacros() {
+  let list = [];
+  try {
+    const res = await fetch("/api/macros", { cache: "no-store" });
+    if (!res.ok) throw new Error("unavailable");
+    list = (await res.json()).macros || [];
+  } catch (err) {
+    ui.macroList.replaceChildren();
+    ui.macroHint.textContent = "Couldn't read the macro folder.";
+    return;
+  }
+
+  ui.macroList.replaceChildren();
+
+  if (list.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "macro-empty";
+    empty.textContent = "No macros yet — record something, then save it.";
+    ui.macroList.append(empty);
+    ui.macroHint.textContent = "Saved macros appear here.";
+    return;
+  }
+
+  ui.macroHint.textContent = "Click a macro to open it.";
+
+  list.forEach((meta) => {
+    const row = document.createElement("li");
+    row.className = "macro-row";
+    if (meta.name === BRIDGE.macro) row.classList.add("is-current");
+
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "macro-open";
+    const name = document.createElement("b");
+    name.textContent = meta.name;
+    const detail = document.createElement("small");
+    const seconds = (Number(meta.durationMs || 0) / 1000).toFixed(1);
+    detail.textContent = `${meta.steps} step${meta.steps === 1 ? "" : "s"} · ${seconds}s`;
+    open.append(name, detail);
+    open.addEventListener("click", async () => {
+      if (!(await bridgeAction("open", { name: meta.name }))) return;
+      await renderMacros();
+      await openMacros(false);
+      toast(`Opened “${meta.name}”`);
+    });
+
+    const rename = smallIconButton("Rename macro", PENCIL_PATH, async () => {
+      const next = window.prompt("Rename macro", meta.name);
+      if (!next || next.trim() === "" || next.trim() === meta.name) return;
+      if (await bridgeAction("rename", { name: meta.name, to: next.trim() })) await renderMacros();
+    });
+
+    const remove = smallIconButton("Delete macro", TRASH_PATH, async () => {
+      if (!window.confirm(`Delete “${meta.name}”?`)) return;
+      if (!(await bridgeAction("delete", { name: meta.name }))) return;
+      await renderMacros();
+      toast(`Deleted “${meta.name}”`);
+    });
+
+    row.append(open, rename, remove);
+    ui.macroList.append(row);
+  });
+}
+
+ui.macrosBtn.addEventListener("click", () => openMacros(!macrosOpen()));
+ui.closeMacros.addEventListener("click", () => openMacros(false));
+ui.macrosSheet.addEventListener("click", (event) => {
+  if (event.target.closest("[data-close-macros]")) openMacros(false);
+});
+
+ui.newMacroBtn.addEventListener("click", async () => {
+  if (!(await bridgeAction("new"))) return;
+  await renderMacros();
+  await openMacros(false);
+  toast("New macro ready — press Record");
+});
+
+ui.saveMacroBtn.addEventListener("click", async () => {
+  const name = ui.macroNameInput.value.trim();
+  if (!name) {
+    ui.macroNameInput.focus();
+    toast("Give the macro a name first");
+    return;
+  }
+  if (!(await bridgeAction("save", { name }))) return;
+  ui.macroNameInput.value = "";
+  await renderMacros();
+  toast(`Saved “${name}”`);
+});
+
+ui.macroNameInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") ui.saveMacroBtn.click();
+});

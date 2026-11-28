@@ -46,6 +46,7 @@ func startGlassUI() {
 	}
 	url, err := uiweb.Start(assets, uiweb.Hooks{
 		State:  bridgeState,
+		List:   listMacros,
 		Action: queueBridgeAction,
 	})
 	if err != nil {
@@ -59,11 +60,17 @@ func startGlassUI() {
 
 // queueBridgeAction runs on an HTTP goroutine: it only records the request and
 // wakes the window thread, which owns every Win32 call.
-func queueBridgeAction(name string, value int) string {
-	switch name {
-	case "record", "stop", "play", "save", "load", "clear":
-		bridgePending.Store(name)
-	case "repeats":
+func queueBridgeAction(action uiweb.Action) string {
+	switch action.Do {
+	case "record", "stop", "play", "clear", "new", "load", "save", "saveas", "open", "delete", "rename", "repeats":
+	default:
+		return "unknown action"
+	}
+	if (action.Do == "open" || action.Do == "delete" || action.Do == "rename") && strings.TrimSpace(action.Name) == "" {
+		return "name the macro first"
+	}
+	if action.Do == "repeats" {
+		value := action.Value
 		if value < 1 {
 			value = 1
 		}
@@ -71,17 +78,18 @@ func queueBridgeAction(name string, value int) string {
 			value = 999
 		}
 		bridgeRepeat.Store(int32(value))
-	default:
-		return "unknown action"
 	}
+	bridgePending.Store(action)
 	pPostMessageW.Call(hMain, wmBridge, 0, 0)
 	return ""
 }
 
 // handleBridgeAction runs on the window thread.
 func handleBridgeAction() {
-	name, _ := bridgePending.Swap(nil).(string)
-	switch name {
+	action, _ := bridgePending.Swap(uiweb.Action{}).(uiweb.Action)
+	busy := recActive.Load() || playActive.Load()
+
+	switch action.Do {
 	case "record":
 		toggleRecording()
 	case "stop":
@@ -91,23 +99,48 @@ func handleBridgeAction() {
 			stopRecording()
 		}
 	case "play":
-		if !recActive.Load() && !playActive.Load() {
+		if !busy {
 			togglePlayback(true) // same two-second head start as the Play button
 		}
-	case "save":
-		if !recActive.Load() && !playActive.Load() {
-			saveMacro()
-		}
-	case "load":
-		if !recActive.Load() && !playActive.Load() {
-			loadMacro()
-		}
 	case "clear":
-		if !recActive.Load() && !playActive.Load() {
+		if !busy {
 			clearEvents()
 			logf("Cleared.")
 		}
+	case "new":
+		if !busy {
+			newMacro()
+		}
+	case "save":
+		if !busy {
+			if strings.TrimSpace(action.Name) != "" {
+				saveMacroAs(action.Name)
+			} else {
+				saveMacro()
+			}
+		}
+	case "saveas":
+		if !busy {
+			saveMacroAs(action.Name)
+		}
+	case "open":
+		if !busy {
+			openMacro(action.Name)
+		}
+	case "delete":
+		if !busy {
+			deleteMacroByName(action.Name)
+		}
+	case "rename":
+		if !busy {
+			renameMacro(action.Name, action.To)
+		}
+	case "load":
+		if !busy {
+			loadMacro()
+		}
 	}
+
 	if v := bridgeRepeat.Load(); v > 0 {
 		setWindowText(hRepeatEdit, strconv.Itoa(int(v)))
 		bridgeRepeat.Store(0)
@@ -121,8 +154,9 @@ func bridgeState() uiweb.State {
 	out := uiweb.State{
 		Recording: recActive.Load(),
 		Playing:   playActive.Load(),
+		Macro:     getCurrentMacro(),
 		Steps:     len(evs),
-		File:      macroFilePath(),
+		File:      macroFolder(),
 		Events:    make([]uiweb.Event, 0, len(evs)),
 	}
 	if hRepeatEdit != 0 {

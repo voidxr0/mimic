@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"mimic/internal/macrolib"
 )
 
 // Event is one captured input event, already described for display.
@@ -26,22 +28,27 @@ type State struct {
 	Recording  bool    `json:"recording"`
 	Playing    bool    `json:"playing"`
 	Repeats    int     `json:"repeats"`
+	Macro      string  `json:"macro"`
 	Steps      int     `json:"steps"`
 	DurationMs int64   `json:"durationMs"`
 	File       string  `json:"file"`
 	Events     []Event `json:"events"`
 }
 
+// Action is one request from the panel.
+type Action struct {
+	Do    string `json:"do"`
+	Name  string `json:"name"`
+	To    string `json:"to"`
+	Value int    `json:"value"`
+}
+
 // Hooks connect the HTTP side to the recorder. Action returns a message to show
 // the caller when the request must be refused, or "" when it was accepted.
 type Hooks struct {
 	State  func() State
-	Action func(name string, value int) string
-}
-
-type actionRequest struct {
-	Do    string `json:"do"`
-	Value int    `json:"value"`
+	List   func() ([]macrolib.Meta, error)
+	Action func(Action) string
 }
 
 func handler(assets fs.FS, hooks Hooks) http.Handler {
@@ -49,6 +56,23 @@ func handler(assets fs.FS, hooks Hooks) http.Handler {
 
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeState(w, hooks)
+	})
+
+	mux.HandleFunc("/api/macros", func(w http.ResponseWriter, r *http.Request) {
+		macros := []macrolib.Meta{}
+		if hooks.List != nil {
+			list, err := hooks.List()
+			if err != nil {
+				http.Error(w, "could not read the macro folder", http.StatusInternalServerError)
+				return
+			}
+			if list != nil {
+				macros = list
+			}
+		}
+		writeJSON(w, struct {
+			Macros []macrolib.Meta `json:"macros"`
+		}{macros})
 	})
 
 	mux.HandleFunc("/api/action", func(w http.ResponseWriter, r *http.Request) {
@@ -63,13 +87,13 @@ func handler(assets fs.FS, hooks Hooks) http.Handler {
 			http.Error(w, "expected JSON", http.StatusUnsupportedMediaType)
 			return
 		}
-		var req actionRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		var action Action
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&action); err != nil {
 			http.Error(w, "bad JSON", http.StatusBadRequest)
 			return
 		}
 		if hooks.Action != nil {
-			if msg := hooks.Action(req.Do, req.Value); msg != "" {
+			if msg := hooks.Action(action); msg != "" {
 				http.Error(w, msg, http.StatusConflict)
 				return
 			}
@@ -81,15 +105,19 @@ func handler(assets fs.FS, hooks Hooks) http.Handler {
 	return mux
 }
 
+func writeJSON(w http.ResponseWriter, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_ = json.NewEncoder(w).Encode(body)
+}
+
 func writeState(w http.ResponseWriter, hooks Hooks) {
 	state := State{}
 	if hooks.State != nil {
 		state = hooks.State()
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_ = json.NewEncoder(w).Encode(struct {
+	writeJSON(w, struct {
 		State
 		Bridge bool `json:"bridge"`
 	}{state, true})

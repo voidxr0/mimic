@@ -37,7 +37,8 @@ func main() {
 
 	logf("Mimic ready.")
 	logf("F9 = record / stop.   F10 = play.   Set repeats in the box, then Play.")
-	logf("Macros are saved to: %s", macroFilePath())
+	importLegacyMacro()
+	logf("Macros are saved in: %s", macroFolder())
 	refreshUI()
 
 	// The glass interface is the point of the app; --no-ui keeps the plain
