@@ -76,21 +76,20 @@ const STORAGE_KEY = "mm.prefs";
 const CUSTOM_KEY = "mm.customThemes";
 
 /* Pricing for custom themes. Each plan needs its own product in a store that
-   issues license keys (Gumroad, Lemon Squeezy, Paddle…), and its link goes in
-   CHECKOUT_URLS. Paying sends the buyer a key, and the key — not a URL — is
-   what unlocks the feature: the Worker in worker/index.js verifies it with the
-   store before anything is granted. Leave the links empty to run the demo. */
+   issues license keys (Gumroad, Lemon Squeezy, Paddle…). Paying sends the buyer
+   a key, and the key — not a URL — is what unlocks the feature: the Worker in
+   worker/index.js verifies it with the store before anything is granted.
+
+   The checkout links are not kept in this file: they come from the deployment
+   via GET /api/store, so changing stores needs no source edit and no rebuild. */
 const PLANS = {
   quarterly: { price: "€1", period: "/ 3 months" },
   lifetime: { price: "€10", period: "once" },
 };
 
-const CHECKOUT_URLS = {
-  quarterly: "",
-  lifetime: "",
-};
+const API = { redeem: "/api/redeem", store: "/api/store" };
 
-const API = { redeem: "/api/redeem", license: "/api/license" };
+let STORE = { quarterly: "", lifetime: "", configured: false };
 
 const DEFAULTS = {
   theme: "aurora",
@@ -375,7 +374,7 @@ function grantPlan(plan, expiresAt) {
 }
 
 function openPaywall() {
-  const configured = CHECKOUT_URLS.quarterly || CHECKOUT_URLS.lifetime;
+  const configured = STORE.quarterly || STORE.lifetime;
   if (prefs.plan === "quarterly" && !hasPaidPlan()) {
     ui.payNote.textContent = `Your 3-month pass ended on ${planExpiryLabel()}. Renew to keep creating themes.`;
   } else if (configured) {
@@ -396,9 +395,9 @@ function demoUnlock() {
 }
 
 function startCheckout(plan) {
-  const link = CHECKOUT_URLS[plan];
+  const link = STORE[plan];
   if (!link) {
-    ui.payNote.textContent = `Set CHECKOUT_URLS.${plan} in app.js to that plan's store link (${PLANS[plan].price} ${PLANS[plan].period}). The buyer pays there, gets a license key, and redeems it below.`;
+    ui.payNote.textContent = `No ${plan} checkout link yet — set CHECKOUT_${plan.toUpperCase()}_URL on the deployment (${PLANS[plan].price} ${PLANS[plan].period}) and this button opens the store.`;
     toast(`No ${plan} store link configured`);
     return;
   }
@@ -493,16 +492,55 @@ async function refreshLicense() {
   }
 }
 
-/* A deployment that can check keys shouldn't also hand out a free demo unlock;
-   the demo button only makes sense before any product is configured. */
-async function checkStoreConfig() {
+/* Checkout links and the "can keys be checked" flag both come from the
+   deployment, so a live store never offers the free demo unlock. */
+async function loadStore() {
   try {
-    const res = await fetch(API.license, { cache: "no-store" });
+    const res = await fetch(API.store, { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
-    ui.demoUnlock.hidden = Boolean(data && data.configured);
+    STORE = {
+      quarterly: String(data.quarterly || ""),
+      lifetime: String(data.lifetime || ""),
+      configured: Boolean(data.configured),
+    };
+    ui.demoUnlock.hidden = STORE.configured;
   } catch (err) {
     /* no Worker behind the page: the preview keeps the demo unlock */
+  }
+}
+
+/* A store can send the buyer straight back here with the key in the URL —
+   Gumroad fills __license_key__ into a product link, Lemon Squeezy fills
+   [license_key] into a button link — so paying can end in an unlocked app
+   instead of a key to copy by hand. */
+async function redeemFromLink() {
+  const params = new URLSearchParams(location.search);
+  const key = (params.get("key") || params.get("license_key") || "").trim();
+  if (!key) return false;
+
+  // Never leave a paid key sitting in the address bar or in history.
+  params.delete("key");
+  params.delete("license_key");
+  const rest = params.toString();
+  history.replaceState(null, "", location.pathname + (rest ? `?${rest}` : "") + location.hash);
+
+  ui.licenseKey.value = key;
+  try {
+    const data = await redeemKey(key);
+    prefs.licenseKey = key;
+    grantPlan(data.plan, data.expiresAt);
+    toast(
+      data.plan === "lifetime"
+        ? "Lifetime unlocked — thank you!"
+        : `Quarterly pass active until ${planExpiryLabel()}`
+    );
+    openEditor(null);
+    return true;
+  } catch (err) {
+    openPaywall();
+    setRedeemNote(err.message || "That key didn't verify.", true);
+    return false;
   }
 }
 
@@ -1143,8 +1181,9 @@ setRepeat(1);
 updateCount();
 setMode("idle");
 
+loadStore();
+redeemFromLink();
 refreshLicense();
-checkStoreConfig();
 
 /* ========================================================== recorder bridge */
 

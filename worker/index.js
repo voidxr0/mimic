@@ -19,9 +19,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (url.pathname === "/api/license") {
-      // Lets the panel hide the demo unlock once keys can actually be checked.
-      return json({ configured: products(env).length > 0 });
+    if (url.pathname === "/api/store") {
+      // Checkout links live here, not in the source: set them on the deployment.
+      // `configured` lets the panel hide the demo unlock once keys can be checked.
+      return json({
+        quarterly: env.CHECKOUT_QUARTERLY_URL || "",
+        lifetime: env.CHECKOUT_LIFETIME_URL || "",
+        configured: products(env).length > 0,
+      });
     }
 
     if (url.pathname === "/api/redeem") {

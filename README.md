@@ -82,14 +82,27 @@ server-side before anything unlocks. That is the only way to check "did this
 person pay": a URL parameter can be typed by anybody, and a personal PayPal
 transfer has no object an API can look up.
 
-To switch it on:
+To switch it on — all of it is deployment configuration, nothing to edit in the
+source:
 
 1. Create the two products in a store that issues license keys per purchase
    (Gumroad, Lemon Squeezy and Paddle all do; the Worker implements Gumroad).
-2. Put their links in `CHECKOUT_URLS` in `ui/app.js`.
-3. Set the product ids on the deployment as `GUMROAD_PRODUCT_LIFETIME` and
-   `GUMROAD_PRODUCT_QUARTERLY`.
-4. Deploy with `sites.json`: it serves `ui/` and adds `POST /api/redeem`.
+2. On the deployment set `GUMROAD_PRODUCT_LIFETIME`, `GUMROAD_PRODUCT_QUARTERLY`,
+   `CHECKOUT_LIFETIME_URL` and `CHECKOUT_QUARTERLY_URL`.
+3. Point each product's post-purchase link back at the app with the store's key
+   placeholder, so the buyer arrives already unlocked instead of copying a key:
+   Gumroad uses `https://<your site>/?key=__license_key__`, Lemon Squeezy uses
+   `https://<your site>/?license_key=[license_key]`.
+4. Deploy with `sites.json`: it serves `ui/` and adds `GET /api/store` and
+   `POST /api/redeem`.
+
+The panel reads its checkout links from `GET /api/store`, which answers
+`{"quarterly": "…", "lifetime": "…", "configured": true|false}`. `configured`
+is what hides the demo unlock once keys can actually be checked, so a live store
+never hands out the paid feature for free. A buyer who returns with `?key=` or
+`?license_key=` is redeemed on load and the key is stripped out of the address
+bar before anything else runs; if it doesn't verify, the paywall opens with the
+reason.
 
 `POST /api/redeem` takes `{"key": "…"}` and answers
 `{"plan": "lifetime" | "quarterly", "expiresAt": "…"}`, or an error: **403**
@@ -107,9 +120,7 @@ page is open: a renewal pushes the end date out, and a refund or chargeback ends
 access on the next check. If the store can't be reached, nothing changes and the
 device keeps what it already had.
 
-`GET /api/license` answers `{"configured": true|false}`. The panel uses it to
-hide the demo unlock once keys can actually be checked, so a live store never
-hands out the paid feature for free.
+
 
 ## Status
 
