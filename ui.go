@@ -17,6 +17,7 @@ const (
 	idSave   = 104
 	idLoad   = 105
 	idClear  = 106
+	idGlass  = 108
 	idRepeat = 110
 	idLog    = 111
 
@@ -80,7 +81,7 @@ func initMainWindow() error {
 		uintptr(unsafe.Pointer(classNamePtr)),
 		uintptr(unsafe.Pointer(windowTitle)),
 		WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
-		260, 180, 800, 560,
+		240, 160, 940, 600,
 		0, 0, hInstance, 0,
 	)
 	if hwnd == 0 {
@@ -118,13 +119,14 @@ func createControls(hwnd uintptr) {
 	hSaveBtn = newControl("BUTTON", "Save", BS_PUSHBUTTON|WS_TABSTOP, 316, 12, 90, 32, hwnd, idSave)
 	hLoadBtn = newControl("BUTTON", "Load", BS_PUSHBUTTON|WS_TABSTOP, 414, 12, 90, 32, hwnd, idLoad)
 	hClearBtn = newControl("BUTTON", "Clear", BS_PUSHBUTTON|WS_TABSTOP, 512, 12, 90, 32, hwnd, idClear)
+	newControl("BUTTON", "Glass UI", BS_PUSHBUTTON|WS_TABSTOP, 748, 12, 152, 32, hwnd, idGlass)
 
 	newControl("STATIC", "Repeat:", 0, 616, 20, 64, 20, hwnd, 0)
 	hRepeatEdit = newControl("EDIT", "1", WS_BORDER|ES_NUMBER, 682, 14, 54, 26, hwnd, idRepeat)
 
 	hLogEdit = newControl("EDIT", "",
 		WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,
-		12, 56, 724, 440, hwnd, idLog)
+		12, 56, 864, 480, hwnd, idLog)
 
 	if r, _, err := pRegisterHotKey.Call(hwnd, hotkeyF9, MOD_NOREPEAT, VK_F9); r == 0 {
 		logf("WARNING: could not register the F9 hotkey (%v) - use the Record button instead.", err)
@@ -161,6 +163,9 @@ func wndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	case wmPlayDone:
 		onPlayFinished(int(wparam))
 		return 0
+	case wmBridge:
+		handleBridgeAction()
+		return 0
 	case WM_CLOSE:
 		stopRecording()
 		stopPlay.Store(true)
@@ -196,6 +201,8 @@ func onCommand(id uint16) {
 			logf("Cleared.")
 			refreshUI()
 		}
+	case idGlass:
+		startGlassUI()
 	}
 }
 

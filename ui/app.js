@@ -946,17 +946,33 @@ async function copyShare() {
 /* ================================================================ wiring */
 
 ui.record.addEventListener("click", () => {
+  if (BRIDGE.active) return bridgeAction(state.mode === "recording" ? "stop" : "record");
   if (state.mode === "recording") stopEverything("Recorded");
   else startRecording();
 });
 
-ui.play.addEventListener("click", startPlayback);
-ui.stop.addEventListener("click", () => stopEverything("Recorded"));
+ui.play.addEventListener("click", () => {
+  if (BRIDGE.active) return bridgeAction("play");
+  startPlayback();
+});
 
-ui.minus.addEventListener("click", () => setRepeat(state.repeat - 1));
-ui.plus.addEventListener("click", () => setRepeat(state.repeat + 1));
+ui.stop.addEventListener("click", () => {
+  if (BRIDGE.active) return bridgeAction("stop");
+  stopEverything("Recorded");
+});
+
+ui.minus.addEventListener("click", () => {
+  setRepeat(state.repeat - 1);
+  if (BRIDGE.active) bridgeAction("repeats", state.repeat);
+});
+
+ui.plus.addEventListener("click", () => {
+  setRepeat(state.repeat + 1);
+  if (BRIDGE.active) bridgeAction("repeats", state.repeat);
+});
 
 ui.clear.addEventListener("click", () => {
+  if (BRIDGE.active) return bridgeAction("clear");
   if (state.mode !== "idle") return;
   state.steps.forEach((row) => row.remove());
   state.steps = [];
@@ -968,10 +984,12 @@ ui.clear.addEventListener("click", () => {
 });
 
 ui.save.addEventListener("click", () => {
+  if (BRIDGE.active) return bridgeAction("save");
   toast(`Saved ${state.steps.length} steps to macro.json`);
 });
 
 ui.load.addEventListener("click", () => {
+  if (BRIDGE.active) return bridgeAction("load");
   if (state.mode !== "idle") return;
   if (state.steps.length > 0) {
     toast("macro.json is already loaded");
@@ -1100,6 +1118,79 @@ updateCount();
 setMode("idle");
 
 refreshLicense();
+
+/* ========================================================== recorder bridge */
+
+/* When the page is served by mimic.exe the recorder answers on /api/state, and
+   the transport controls drive real recording instead of the demo animation.
+   Opened from a plain web server, the panel stays a preview. */
+const BRIDGE = { active: false, timer: 0 };
+
+async function detectBridge() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    const type = res.headers.get("content-type") || "";
+    if (!res.ok || !type.includes("application/json")) return false;
+    const snapshot = await res.json();
+    if (!snapshot || !snapshot.bridge) return false;
+    BRIDGE.active = true;
+    applyBridgeState(snapshot);
+    BRIDGE.timer = setInterval(refreshBridge, 400);
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function bridgeAction(action, value) {
+  try {
+    await fetch("/api/action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(value === undefined ? { do: action } : { do: action, value }),
+    });
+  } catch (err) {
+    toast("Couldn't reach the recorder");
+    return;
+  }
+  refreshBridge();
+}
+
+async function refreshBridge() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    if (!res.ok) return;
+    const snapshot = await res.json();
+    if (snapshot && snapshot.bridge) applyBridgeState(snapshot);
+  } catch (err) {
+    /* the recorder window is closing; keep the last known state */
+  }
+}
+
+function applyBridgeState(snapshot) {
+  const mode = snapshot.recording ? "recording" : snapshot.playing ? "playing" : "idle";
+  setMode(mode);
+
+  const seconds = `${(Number(snapshot.durationMs || 0) / 1000).toFixed(1)}s`;
+  ui.statusTime.textContent = seconds;
+  ui.statDuration.textContent = seconds;
+
+  const steps = Number(snapshot.steps || 0);
+  if (state.items.length !== steps) {
+    rebuildSteps(
+      (snapshot.events || []).map((event) => ({
+        kind: event.kind,
+        text: event.text,
+        at: Number(event.at || 0) / 1000,
+      }))
+    );
+  }
+
+  const repeats = Number(snapshot.repeats || 0);
+  if (repeats > 0 && repeats !== state.repeat) setRepeat(repeats);
+}
+
+detectBridge();
 
 if (location.hash.startsWith("#m=")) {
   if (applyShare(decodeShare(location.hash))) toast("Shared macro loaded");

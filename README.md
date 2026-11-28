@@ -12,12 +12,19 @@ shape the look, rebind the triggers, keep it always-on-top and share macros.
 
 | | |
 |---|---|
-| `dist/mimic.exe` | Windows recorder — global capture, exact-speed replay, saves `macro.json` |
+| `dist/mimic.exe` | Windows recorder **with the glass interface embedded** — global capture, exact-speed replay, saves `macro.json` |
 | `ui/` | The liquid-glass interface (HTML/CSS/JS, no dependencies, no build step) |
 | `tools/icon/` | Generates `icon.png` + `icon.ico` (pure Go, no image libraries) |
 
 ## The Windows recorder
 
+- **The interface ships inside the exe.** On launch it serves the embedded `ui/`
+  on a loopback port and opens it in an Edge/Chrome app window — frameless, no
+  tabs, no address bar — so the download *is* the themed app. Its Record, Play,
+  Stop, Save, Load, Clear and Repeat controls drive the real recorder through a
+  small JSON API, and the step list shows the events actually captured. Edge
+  comes with Windows 10/11; Chrome works too. `mimic.exe --no-ui` starts only the
+  plain window.
 - Global low-level hooks capture **every key and mouse move, click and scroll**,
   with recorded timing — not just events inside its own window.
 - Replay through `SendInput`, mapped across the full virtual desktop, so
@@ -94,9 +101,12 @@ create/edit/delete, persistence across reloads, share link round-trips, the
 paywall paths and the always-on-top window were each exercised end to end.
 
 The Windows executable compiles cleanly to a 64-bit PE GUI binary but **has not
-been run on Windows by its author** — it was built on Linux. Treat it as untested
-until you try it. If it misbehaves, `./build.sh --debug` produces a console build
-that prints any startup error.
+been run on Windows by its author** — it was built on Linux, so treat the window,
+the embedded server and the browser launch as untested until you try them. The
+interface half is tested separately: the loopback server (static assets, state,
+actions, refusals) has automated checks that pass, and the panel was driven in a
+real browser against that API. If the exe misbehaves, `./build.sh --debug`
+produces a console build that prints any startup error.
 
 Known limits: simulated mouse input is ignored by games using raw input or
 anti-cheat; elevated windows ignore input from a non-elevated process; a paid
@@ -115,7 +125,9 @@ If Mimic saves you some clicking, you can [buy me a coffee](https://buymeacoffee
 main.go  winapi.go  ui.go     window, controls, message loop
 record.go  play.go            hooks + SendInput replay
 macro.go                      JSON save / load
-ui/                           the liquid-glass interface
+ui/                           the liquid-glass interface (embedded in the exe)
+bridge.go                     serves ui/ on loopback, opens the app window
+internal/uiweb/               that server + JSON API, pure Go, testable anywhere
 worker/index.js               license check endpoint (POST /api/redeem)
 sites.json                    deploy manifest (worker + ui/ as static assets)
 tools/icon/                   icon generator
