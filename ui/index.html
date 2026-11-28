@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="aurora">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mimic — record once, replay anywhere</title>
+<link rel="icon" type="image/png" href="icon.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- color field: the glass has to have something to bend -->
+  <div class="scene" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+    <span class="blob blob-4"></span>
+    <span class="grain"></span>
+  </div>
+
+  <main class="app glass" id="app" data-state="idle">
+    <span class="sheen" aria-hidden="true"></span>
+
+    <header class="app-bar">
+      <div class="brand">
+        <span class="brand-mark"><span class="brand-dot"></span></span>
+        <span class="brand-text">
+          <strong>Mimic</strong>
+          <small>desktop automation</small>
+        </span>
+      </div>
+
+      <div class="app-actions">
+        <button class="icon-btn" id="settingsBtn" type="button" aria-label="Open settings" aria-expanded="false" aria-controls="settingsSheet">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h8M16 7h4M4 17h4M12 17h8" />
+            <circle cx="14" cy="7" r="2.3" />
+            <circle cx="10" cy="17" r="2.3" />
+          </svg>
+        </button>
+
+        <div class="status" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span class="status-label" id="statusLabel">Ready</span>
+          <span class="status-time" id="statusTime">0.0s</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-grid">
+      <section class="panel transport-panel" aria-label="Recording controls">
+        <button class="record" id="recordBtn" type="button" aria-pressed="false">
+          <span class="record-halo" aria-hidden="true"></span>
+          <span class="record-core">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"></circle><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"></rect></svg>
+          </span>
+          <span class="record-caption" id="recordCaption">Record</span>
+        </button>
+
+        <div class="row">
+          <button class="btn btn-solid" id="playBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>
+            Play
+          </button>
+          <button class="btn" id="stopBtn" type="button" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"></rect></svg>
+            Stop
+          </button>
+        </div>
+
+        <div class="stepper">
+          <span class="field-label">Repeat</span>
+          <div class="stepper-control">
+            <button type="button" id="minusBtn" aria-label="Fewer repeats">−</button>
+            <output id="repeatValue">1</output>
+            <button type="button" id="plusBtn" aria-label="More repeats">+</button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <span>Duration</span>
+            <b id="statDuration">0.0s</b>
+          </div>
+          <div class="stat">
+            <span>Steps</span>
+            <b id="statSteps">0</b>
+          </div>
+        </div>
+
+        <div class="hints">
+          <span><kbd id="hintRecord">F9</kbd> record</span>
+          <span><kbd id="hintPlay">F10</kbd> play</span>
+        </div>
+      </section>
+
+      <section class="panel steps-panel" aria-label="Captured steps">
+        <div class="steps-head">
+          <h2>Captured steps</h2>
+          <span class="counter" id="counter">0</span>
+        </div>
+        <div class="progress"><i id="progressBar"></i></div>
+        <ol class="steps" id="stepsList"></ol>
+        <div class="empty" id="emptyState">
+          <span class="empty-ring"></span>
+          <p>Nothing captured yet</p>
+          <small>Hit record, use your keyboard and mouse, then stop.</small>
+        </div>
+      </section>
+    </div>
+
+    <footer class="app-foot">
+      <div class="file">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2c.7 0 1.4.3 1.9.8l1 1a2 2 0 0 0 1.4.6h5.5A2.5 2.5 0 0 1 21 9.9v6.6A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"></path></svg>
+        <code>macro.json</code>
+      </div>
+      <div class="foot-actions">
+        <button class="btn btn-ghost" id="saveBtn" type="button">Save</button>
+        <button class="btn btn-ghost" id="loadBtn" type="button">Load</button>
+        <button class="btn btn-ghost" id="clearBtn" type="button">Clear</button>
+      </div>
+    </footer>
+
+    <!-- settings sheet -->
+    <aside class="sheet" id="settingsSheet" aria-label="Settings" aria-hidden="true">
+      <div class="sheet-scrim" data-close></div>
+      <div class="sheet-panel">
+        <header class="sheet-head">
+          <h2>Settings</h2>
+          <button class="icon-btn icon-btn-sm" id="closeSettings" type="button" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+          </button>
+        </header>
+
+        <div class="sheet-body">
+          <section class="group">
+            <h3>Theme</h3>
+            <div class="themes" role="radiogroup" aria-label="Theme">
+              <button class="theme-chip" type="button" data-theme="aurora" role="radio" aria-checked="true"><i></i><span>Aurora</span></button>
+              <button class="theme-chip" type="button" data-theme="graphite" role="radio" aria-checked="false"><i></i><span>Graphite</span></button>
+              <button class="theme-chip" type="button" data-theme="sunset" role="radio" aria-checked="false"><i></i><span>Sunset</span></button>
+              <button class="theme-chip" type="button" data-theme="sea" role="radio" aria-checked="false"><i></i><span>Sea</span></button>
+              <button class="theme-chip" type="button" data-theme="ink" role="radio" aria-checked="false"><i></i><span>Ink</span></button>
+            </div>
+
+            <button class="custom-theme-btn" id="createThemeBtn" type="button">
+              <span class="custom-theme-plus">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>
+              </span>
+              <span class="custom-theme-copy">
+                <b id="createThemeLabel">Create your own theme</b>
+                <small id="createThemeSub">Pick your own glow colours</small>
+              </span>
+              <span class="price-badge" id="unlockBadge">€1</span>
+            </button>
+          </section>
+
+          <section class="group">
+            <h3>Trigger keys</h3>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <b>Record</b>
+                <small>Press to start and stop capture</small>
+              </div>
+              <button class="keycap-btn" id="recordKeyBtn" type="button">F9</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <b>Play</b>
+                <small>Replays the captured steps</small>
+              </div>
+              <button class="keycap-btn" id="playKeyBtn" type="button">F10</button>
+            </div>
+          </section>
+
+          <section class="group">
+            <h3>Window</h3>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <b>Always on top</b>
+                <small>Pops the panel into a floating window</small>
+              </div>
+              <button class="switch" id="floatSwitch" type="button" role="switch" aria-checked="false" aria-label="Always on top"><span></span></button>
+            </div>
+          </section>
+
+          <section class="group">
+            <h3>Share</h3>
+            <p class="hint-line">A link carries this theme, your trigger keys and the captured steps.</p>
+            <div class="share-row">
+              <button class="btn btn-solid" id="shareBtn" type="button">Copy link</button>
+              <button class="btn" id="importBtn" type="button">Import</button>
+            </div>
+            <input class="share-input" id="shareInput" type="text" spellcheck="false" placeholder="Paste a share link here, then Import" />
+          </section>
+        </div>
+      </div>
+    </aside>
+
+    <!-- theme editor -->
+    <aside class="modal" id="editorModal" aria-label="Theme editor" aria-hidden="true">
+      <div class="modal-scrim" data-close-editor></div>
+      <div class="modal-card">
+        <header class="modal-head">
+          <h2>Create theme</h2>
+          <button class="icon-btn icon-btn-sm" id="closeEditor" type="button" aria-label="Close theme editor">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+          </button>
+        </header>
+
+        <label class="field">
+          <span>Name</span>
+          <input id="themeName" type="text" maxlength="18" placeholder="My theme" autocomplete="off" />
+        </label>
+
+        <div class="editor-preview" id="editorPreview">
+          <i id="previewGlow"></i>
+          <b>Mimic</b>
+        </div>
+
+        <div class="color-grid">
+          <label><span>Glow A</span><input type="color" id="cA" value="#4f6bff" /></label>
+          <label><span>Glow B</span><input type="color" id="cB" value="#17d4d0" /></label>
+          <label><span>Glow C</span><input type="color" id="cC" value="#ff4fa8" /></label>
+          <label><span>Base</span><input type="color" id="cBase" value="#1b2447" /></label>
+        </div>
+
+        <div class="modal-foot">
+          <button class="btn btn-ghost" id="deleteThemeBtn" type="button" hidden>Delete</button>
+          <button class="btn btn-solid" id="saveThemeBtn" type="button">Save theme</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- €1 unlock -->
+    <aside class="modal" id="paywall" aria-label="Unlock custom themes" aria-hidden="true">
+      <div class="modal-scrim" data-close-paywall></div>
+      <div class="modal-card paywall">
+        <span class="paywall-badge">€1 · one time</span>
+        <h2>Unlock custom themes</h2>
+        <p class="paywall-lede">Build your own glass palettes and keep them on this device.</p>
+        <ul class="paywall-list">
+          <li>Unlimited custom themes</li>
+          <li>Live preview while you pick</li>
+          <li>Carried inside share links</li>
+        </ul>
+        <button class="btn btn-solid" id="payBtn" type="button">Pay €1</button>
+        <button class="btn btn-ghost" id="demoUnlockBtn" type="button">Unlock in demo mode</button>
+        <p class="fine" id="payNote">Demo mode unlocks locally and takes no payment.</p>
+      </div>
+    </aside>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

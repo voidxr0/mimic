@@ -1,0 +1,10 @@
+# generated icon resource (rebuilt by build.sh from icon.ico)
+rsrc.syso
+
+# local noise
+*.log
+.DS_Store
+Thumbs.db
+
+# scratch output used while building (docs/ holds the curated screenshots)
+artifacts/
