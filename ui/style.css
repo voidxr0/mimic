@@ -1731,3 +1731,42 @@ body.floating .sheet-panel { border-radius: 0; }
   border: 1px dashed rgba(255, 255, 255, 0.16);
   border-radius: 12px;
 }
+
+/* ============================================================
+   Desktop shell (?shell=1): the panel is the window
+   ============================================================ */
+
+html[data-shell="app"] {
+  overflow: hidden; /* the sheets park off-screen; don't let them scroll the window */
+}
+
+html[data-shell="app"] body {
+  padding: 0;
+  place-items: stretch;
+  overflow: hidden;
+}
+
+html[data-shell="app"] .app {
+  width: 100%;
+  min-height: 100vh;
+  border-radius: 0;
+  border: 0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-shell="app"] .app[data-state="recording"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 84, 104, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+html[data-shell="app"] .app[data-state="playing"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(143, 184, 255, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* the steps list can use the extra height a full window gives it */
+html[data-shell="app"] .steps { max-height: none; flex: 1 1 auto; }

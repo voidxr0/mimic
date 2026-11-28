@@ -244,17 +244,19 @@ func openGlassWindow() {
 	if bridgeURL == "" {
 		return
 	}
+	// ?shell=1 makes the panel fill the window instead of floating as a card.
+	shell := bridgeURL + "?shell=1"
 	for _, exe := range browserCandidates() {
 		cmd := exec.Command(exe,
-			"--app="+bridgeURL,
-			"--window-size=960,800",
-			"--window-position=180,90",
+			"--app="+shell,
+			"--window-size=960,820",
+			"--window-position=180,80",
 		)
 		if err := cmd.Start(); err == nil {
 			return
 		}
 	}
-	if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", bridgeURL).Start(); err != nil {
+	if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", shell).Start(); err != nil {
 		logf("Could not open a browser: %v", err)
 		logf("Open %s manually to use the glass interface.", bridgeURL)
 	}

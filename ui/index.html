@@ -6,6 +6,13 @@
 <title>Mimic — record once, replay anywhere</title>
 <link rel="icon" type="image/png" href="icon.png" />
 <link rel="stylesheet" href="style.css" />
+<script>
+  // mimic.exe opens this page with ?shell=1: the panel then *is* the window,
+  // instead of a card floating on a larger background.
+  if (new URLSearchParams(location.search).has("shell")) {
+    document.documentElement.dataset.shell = "app";
+  }
+</script>
 </head>
 <body>
   <!-- color field: the glass has to have something to bend -->
