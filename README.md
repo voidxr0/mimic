@@ -50,9 +50,11 @@ python3 -m http.server 3000 -d ui   # then open http://localhost:3000
 - **Five themes** plus **custom theme creation**: pick three glow colours and a
   base, live preview, saved locally and carried in share links.
 - **Paid plans** for custom themes — **€1 per 3 months** or **€10 lifetime** —
-  wired for two Stripe Payment Links (`PAYMENT_LINKS` in `ui/app.js`). The
-  quarterly plan carries an expiry; unconfigured, the paywall offers an
-  explicitly-labelled demo unlock.
+  sold as license keys and **verified online**: the buyer pays at the store,
+  pastes the key, and `worker/index.js` checks it with the store before
+  anything unlocks. Refunds, chargebacks and lapsed subscriptions are refused;
+  the quarterly plan carries the subscription's own end date. Unconfigured, the
+  paywall offers an explicitly-labelled demo unlock.
 - **Rebindable trigger keys** with conflict detection.
 - **Always on top** via a Document Picture-in-Picture window that keeps working
   while floating.
@@ -60,6 +62,30 @@ python3 -m http.server 3000 -d ui   # then open http://localhost:3000
 - Everything persists in `localStorage`.
 
 ![Paywall](docs/ui-paywall.png)
+
+## Selling the custom themes
+
+The buyer pays at a store that issues license keys, and the key is verified
+server-side before anything unlocks. That is the only way to check "did this
+person pay": a URL parameter can be typed by anybody, and a personal PayPal
+transfer has no object an API can look up.
+
+To switch it on:
+
+1. Create the two products in a store that issues license keys per purchase
+   (Gumroad, Lemon Squeezy and Paddle all do; the Worker implements Gumroad).
+2. Put their links in `CHECKOUT_URLS` in `ui/app.js`.
+3. Set the product ids on the deployment as `GUMROAD_PRODUCT_LIFETIME` and
+   `GUMROAD_PRODUCT_QUARTERLY`.
+4. Deploy with `sites.json`: it serves `ui/` and adds `POST /api/redeem`.
+
+`POST /api/redeem` takes `{"key": "…"}` and answers
+`{"plan": "lifetime" | "quarterly", "expiresAt": "…"}`, or an error: **403**
+for a refunded, disputed or lapsed purchase, **404** for a key that isn't
+Mimic's, **503** when no product ids are configured. The store is queried with
+`increment_uses_count=false`, so checking never burns one of the buyer's uses.
+A stored key is re-checked quietly when a quarterly pass is within a week of
+ending, so renewals extend it and refunds end it.
 
 ## Status
 
@@ -73,8 +99,10 @@ until you try it. If it misbehaves, `./build.sh --debug` produces a console buil
 that prints any startup error.
 
 Known limits: simulated mouse input is ignored by games using raw input or
-anti-cheat; elevated windows ignore input from a non-elevated process; the €1
-unlock is enforced client-side, so it's a convenience, not a security boundary.
+anti-cheat; elevated windows ignore input from a non-elevated process; a paid
+key is verified against the store online, but the result is kept in the
+browser, so anyone who edits `localStorage` can still unlock — the licence check
+decides whether money changed hands, not whether a determined user can cheat.
 
 ## Layout
 
@@ -83,6 +111,8 @@ main.go  winapi.go  ui.go     window, controls, message loop
 record.go  play.go            hooks + SendInput replay
 macro.go                      JSON save / load
 ui/                           the liquid-glass interface
+worker/index.js               license check endpoint (POST /api/redeem)
+sites.json                    deploy manifest (worker + ui/ as static assets)
 tools/icon/                   icon generator
 build.sh                      cross-compile script
 ```

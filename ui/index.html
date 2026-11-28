@@ -254,6 +254,23 @@
           </button>
         </div>
 
+        <div class="redeem">
+          <label class="redeem-label" for="licenseKey">Already paid? Paste your license key</label>
+          <div class="redeem-row">
+            <input
+              class="redeem-input"
+              id="licenseKey"
+              type="text"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"
+            />
+            <button class="btn btn-solid" id="redeemBtn" type="button">Verify</button>
+          </div>
+          <p class="fine" id="redeemNote">Checked online with the store that sold it.</p>
+        </div>
+
         <button class="btn btn-ghost" id="demoUnlockBtn" type="button">Try it in demo mode</button>
         <p class="fine" id="payNote">Demo mode unlocks locally and takes no payment.</p>
       </div>

@@ -57,27 +57,40 @@ const ui = {
   planLifetime: $("planLifetime"),
   demoUnlock: $("demoUnlockBtn"),
   payNote: $("payNote"),
+  licenseKey: $("licenseKey"),
+  redeemBtn: $("redeemBtn"),
+  redeemNote: $("redeemNote"),
 };
 
 const THEMES = ["aurora", "graphite", "sunset", "sea", "ink"];
 const STORAGE_KEY = "mm.prefs";
 const CUSTOM_KEY = "mm.customThemes";
 
-/* Pricing for custom themes. Each plan needs its own Stripe Payment Link, and
-   each link's "after payment" redirect must return to this page with
-   ?paid=quarterly or ?paid=lifetime so the plan is known on the way back.
-   Leave them empty to run the demo unlock instead. */
+/* Pricing for custom themes. Each plan needs its own product in a store that
+   issues license keys (Gumroad, Lemon Squeezy, Paddle…), and its link goes in
+   CHECKOUT_URLS. Paying sends the buyer a key, and the key — not a URL — is
+   what unlocks the feature: the Worker in worker/index.js verifies it with the
+   store before anything is granted. Leave the links empty to run the demo. */
 const PLANS = {
   quarterly: { price: "€1", period: "/ 3 months", days: 92 },
   lifetime: { price: "€10", period: "once", days: 0 },
 };
 
-const PAYMENT_LINKS = {
+const CHECKOUT_URLS = {
   quarterly: "",
   lifetime: "",
 };
 
-const DEFAULTS = { theme: "aurora", recordKey: "F9", playKey: "F10", plan: "none", planExpires: "" };
+const API = { redeem: "/api/redeem" };
+
+const DEFAULTS = {
+  theme: "aurora",
+  recordKey: "F9",
+  playKey: "F10",
+  plan: "none",
+  planExpires: "",
+  licenseKey: "",
+};
 const prefs = { ...DEFAULTS };
 
 let customThemes = [];
@@ -343,25 +356,25 @@ function planExpiryLabel() {
   });
 }
 
-function grantPlan(plan) {
+function grantPlan(plan, expiresAt) {
   prefs.plan = plan === "quarterly" ? "quarterly" : "lifetime";
   prefs.planExpires =
     prefs.plan === "quarterly"
-      ? new Date(Date.now() + PLANS.quarterly.days * 86400000).toISOString()
+      ? expiresAt || new Date(Date.now() + PLANS.quarterly.days * 86400000).toISOString()
       : "";
   savePrefs();
   syncUnlockUI();
 }
 
 function openPaywall() {
-  const configured = PAYMENT_LINKS.quarterly || PAYMENT_LINKS.lifetime;
+  const configured = CHECKOUT_URLS.quarterly || CHECKOUT_URLS.lifetime;
   if (prefs.plan === "quarterly" && !hasPaidPlan()) {
     ui.payNote.textContent = `Your 3-month pass ended on ${planExpiryLabel()}. Renew to keep creating themes.`;
   } else if (configured) {
     ui.payNote.textContent = "Secure checkout by Stripe. You come straight back here after paying.";
   } else {
     ui.payNote.textContent =
-      "No Stripe links configured yet — demo mode unlocks locally and takes no payment.";
+      "No store links configured yet, so keys can't be bought — only the demo unlock works.";
   }
   modalOpen(ui.paywall, true);
 }
@@ -374,28 +387,97 @@ function demoUnlock() {
 }
 
 function startCheckout(plan) {
-  const link = PAYMENT_LINKS[plan];
+  const link = CHECKOUT_URLS[plan];
   if (!link) {
-    ui.payNote.textContent = `Set PAYMENT_LINKS.${plan} in app.js — a Stripe link for ${PLANS[plan].price} ${PLANS[plan].period}, with its "after payment" redirect set to this page plus ?paid=${plan}.`;
-    toast(`No ${plan} payment link configured`);
+    ui.payNote.textContent = `Set CHECKOUT_URLS.${plan} in app.js to that plan's store link (${PLANS[plan].price} ${PLANS[plan].period}). The buyer pays there, gets a license key, and redeems it below.`;
+    toast(`No ${plan} store link configured`);
     return;
   }
-  location.href = link;
+  ui.payNote.textContent =
+    "Opening the store in a new tab — come back with the license key from your receipt.";
+  window.open(link, "_blank", "noopener");
 }
 
-function handlePaidReturn() {
-  const params = new URLSearchParams(location.search);
-  const paid = params.get("paid") || params.get("plan") || params.get("unlocked");
-  if (!paid) return false;
-  const value = String(paid).toLowerCase();
-  const plan = value === "lifetime" || value === "once" ? "lifetime" : "quarterly";
-  grantPlan(plan);
-  toast(
-    plan === "lifetime"
-      ? "Lifetime unlocked — thank you!"
-      : `Quarterly pass active until ${planExpiryLabel()}`
-  );
-  return true;
+/* ---------------- license redemption ---------------- */
+
+async function redeemKey(key) {
+  const res = await fetch(API.redeem, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || !data.plan) {
+    const message =
+      (data && data.error) ||
+      (res.status === 404
+        ? "That key isn't valid for Mimic."
+        : "Couldn't reach the license server.");
+    throw new Error(message);
+  }
+  return data;
+}
+
+function setRedeemNote(message, isError) {
+  ui.redeemNote.textContent = message;
+  ui.redeemNote.classList.toggle("is-error", Boolean(isError) && Boolean(message));
+}
+
+async function submitLicense() {
+  const key = ui.licenseKey.value.trim();
+  if (!key) {
+    setRedeemNote("Paste the key from your receipt first.", true);
+    ui.licenseKey.focus();
+    return;
+  }
+
+  ui.redeemBtn.disabled = true;
+  setRedeemNote("Checking with the store…", false);
+
+  try {
+    const data = await redeemKey(key);
+    prefs.licenseKey = key;
+    grantPlan(data.plan, data.expiresAt);
+    setRedeemNote("", false);
+    modalOpen(ui.paywall, false);
+    toast(
+      data.plan === "lifetime"
+        ? "Lifetime unlocked — thank you!"
+        : `Quarterly pass active until ${planExpiryLabel()}`
+    );
+    openEditor(null);
+  } catch (err) {
+    setRedeemNote(err.message || "Couldn't verify that key.", true);
+  } finally {
+    ui.redeemBtn.disabled = false;
+  }
+}
+
+/* A stored key is re-checked when a quarterly pass is close to running out, so
+   a renewal extends it and a refund ends it without the buyer doing anything. */
+async function refreshLicense() {
+  if (!prefs.licenseKey) return;
+  if (prefs.plan === "lifetime") return;
+
+  const until = Date.parse(prefs.planExpires || "");
+  const soon = !Number.isFinite(until) || until - Date.now() < 7 * 86400000;
+  if (hasPaidPlan() && !soon) return;
+
+  try {
+    const data = await redeemKey(prefs.licenseKey);
+    const changed =
+      data.plan !== prefs.plan ||
+      (data.expiresAt || "") !== (prefs.planExpires || "") ||
+      !hasPaidPlan();
+    if (changed) {
+      prefs.plan = data.plan;
+      prefs.planExpires = data.expiresAt || "";
+      savePrefs();
+      syncUnlockUI();
+    }
+  } catch (err) {
+    /* offline or revoked — keep what's on the device until they redeem again */
+  }
 }
 
 /* ============================================================ step records */
@@ -947,6 +1029,10 @@ ui.deleteTheme.addEventListener("click", deleteTheme);
 
 ui.planQuarterly.addEventListener("click", () => startCheckout("quarterly"));
 ui.planLifetime.addEventListener("click", () => startCheckout("lifetime"));
+ui.redeemBtn.addEventListener("click", submitLicense);
+ui.licenseKey.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") submitLicense();
+});
 ui.demoUnlock.addEventListener("click", demoUnlock);
 ui.paywall.addEventListener("click", (event) => {
   if (event.target.closest("[data-close-paywall]")) modalOpen(ui.paywall, false);
@@ -1013,7 +1099,7 @@ setRepeat(1);
 updateCount();
 setMode("idle");
 
-handlePaidReturn();
+refreshLicense();
 
 if (location.hash.startsWith("#m=")) {
   if (applyShare(decodeShare(location.hash))) toast("Shared macro loaded");
